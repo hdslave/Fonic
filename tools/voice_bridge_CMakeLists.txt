@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.16)
+project(mini_voice_bridge LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+add_library(mini_voice_bridge SHARED voice_bridge.cpp)
+target_include_directories(mini_voice_bridge PRIVATE ../Source)

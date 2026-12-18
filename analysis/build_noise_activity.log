@@ -1,0 +1,185 @@
+MSBuild version 18.11.1-1.26513.3+940033be3 for .NET Framework
+Build started 08/12/2026 21:21:22.
+
+     1>Project "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic.sln" on node 1 (default targets).
+     1>ValidateSolutionConfiguration:
+         Building solution configuration "Release|x64".
+     1>Project "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic.sln" (1) is building "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic_VST3ManifestHelper.vcxproj" (4) on node 2 (default targets).
+     4>PrepareForBuild:
+         Structured output is enabled. The formatting of compiler diagnostics will reflect the error hierarchy. See https://aka.ms/cpp/structured-output for more details.
+       InitializeBuildStatus:
+         Creating "Win32\Release\VST3 Manifest Helper\MINITon.649FCE9B.tlog\unsuccessfulbuild" because "AlwaysCreate" was specified.
+         Touching "Win32\Release\VST3 Manifest Helper\MINITon.649FCE9B.tlog\unsuccessfulbuild".
+       ClCompile:
+         All outputs are up-to-date.
+       ResourceCompile:
+         All outputs are up-to-date.
+       Link:
+         All outputs are up-to-date.
+         Minitonic_VST3ManifestHelper.vcxproj -> <USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Win32\Release\VST3 Manifest Helper\juce_vst3_helper.exe
+       FinalizeBuildStatus:
+         Deleting file "Win32\Release\VST3 Manifest Helper\MINITon.649FCE9B.tlog\unsuccessfulbuild".
+         Touching "Win32\Release\VST3 Manifest Helper\MINITon.649FCE9B.tlog\Minitonic_VST3ManifestHelper.lastbuildstate".
+     4>Done Building Project "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic_VST3ManifestHelper.vcxproj" (default targets).
+     1>Project "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic.sln" (1) is building "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic_SharedCode.vcxproj" (5) on node 3 (default targets).
+     5>PrepareForBuild:
+         Structured output is enabled. The formatting of compiler diagnostics will reflect the error hierarchy. See https://aka.ms/cpp/structured-output for more details.
+       InitializeBuildStatus:
+         Creating "x64\Release\Shared Code\MINITon.3C457ADE.tlog\unsuccessfulbuild" because "AlwaysCreate" was specified.
+         Touching "x64\Release\Shared Code\MINITon.3C457ADE.tlog\unsuccessfulbuild".
+       ClCompile:
+         C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.51.36231\bin\HostX86\x64\CL.exe /c /IC:\JUCE\modules\juce_audio_processors_headless\format_types\VST3_SDK /I..\..\JuceLibraryCode /IC:\JUCE\modules /Zi /nologo /W4 /WX- /diagnostics:column /MP /Ox /GL /D _CRT_SECURE_NO_WARNINGS /D WIN32 /D _WINDOWS /D NDEBUG /D JUCE_PROJUCER_VERSION=0x90006 /D JUCE_MODULE_AVAILABLE_juce_audio_basics=1 /D JUCE_MODULE_AVAILABLE_juce_audio_devices=1 /D JUCE_MODULE_AVAILABLE_juce_audio_formats=1 /D JUCE_MODULE_AVAILABLE_juce_audio_plugin_client=1 /D JUCE_MODULE_AVAILABLE_juce_audio_processors=1 /D JUCE_MODULE_AVAILABLE_juce_audio_processors_headless=1 /D JUCE_MODULE_AVAILABLE_juce_audio_utils=1 /D JUCE_MODULE_AVAILABLE_juce_core=1 /D JUCE_MODULE_AVAILABLE_juce_data_structures=1 /D JUCE_MODULE_AVAILABLE_juce_events=1 /D JUCE_MODULE_AVAILABLE_juce_graphics=1 /D JUCE_MODULE_AVAILABLE_juce_gui_basics=1 /D JUCE_MODULE_AVAILABLE_juce_gui_extra=1 /D "JUCE_WEBVIEW_INTEROP_LIBRARY_VERSION=\"1.0.0\"" /D JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1 /D JUCE_VST3_CAN_REPLACE_VST2=0 /D JUCE_STRICT_REFCOUNTEDPOINTER=1 /D JucePlugin_Build_VST=0 /D JucePlugin_Build_VST3=1 /D JucePlugin_Build_AU=0 /D JucePlugin_Build_AUv3=0 /D JucePlugin_Build_AAX=0 /D JucePlugin_Build_Standalone=1 /D JucePlugin_Build_Unity=0 /D JucePlugin_Build_LV2=0 /D JucePlugin_Enable_IAA=0 /D JucePlugin_Enable_ARA=0 /D "JucePlugin_Name=\"Minitonic\"" /D "JucePlugin_Desc=\"Minitonic\"" /D "JucePlugin_Manufacturer=\"yourcompany\"" /D "JucePlugin_ManufacturerWebsite=\"www.yourcompany.com\"" /D "JucePlugin_ManufacturerEmail=\"\"" /D JucePlugin_ManufacturerCode=0x4d616e75 /D JucePlugin_PluginCode=0x41647070 /D JucePlugin_IsSynth=1 /D JucePlugin_WantsMidiInput=1 /D JucePlugin_ProducesMidiOutput=0 /D JucePlugin_IsMidiEffect=0 /D JucePlugin_EditorRequiresKeyboardFocus=0 /D JucePlugin_Version=1.0.0 /D JucePlugin_VersionCode=0x10000 /D "JucePlugin_VersionString=\"1.0.0\"" /D JucePlugin_VSTUniqueID=JucePlugin_PluginCode /D JucePlugin_VSTCategory=kPlugCategSynth /D JucePlugin_LV2PluginClass=InstrumentPlugin /D "JucePlugin_Vst3Category=\"Instrument|Synth\"" /D "JucePlugin_AUMainType='aumu'" /D JucePlugin_AUSubType=JucePlugin_PluginCode /D JucePlugin_AUExportPrefix=MinitonicAU /D "JucePlugin_AUExportPrefixQuoted=\"MinitonicAU\"" /D JucePlugin_AUManufacturerCode=JucePlugin_ManufacturerCode /D JucePlugin_CFBundleIdentifier=com.yourcompany.Minitonic /D JucePlugin_AAXIdentifier=com.yourcompany.Minitonic /D JucePlugin_AAXManufacturerCode=JucePlugin_ManufacturerCode /D JucePlugin_AAXProductId=JucePlugin_PluginCode /D JucePlugin_AAXCategory=2048 /D JucePlugin_AAXDisableBypass=0 /D JucePlugin_AAXDisableMultiMono=0 /D JucePlugin_IAAType=0x61757269 /D JucePlugin_IAASubType=JucePlugin_PluginCode /D "JucePlugin_IAAName=\"yourcompany: Minitonic\"" /D JucePlugin_VSTNumMidiInputs=16 /D JucePlugin_VSTNumMidiOutputs=16 /D JucePlugin_ARAContentTypes=0 /D JucePlugin_ARATransformationFlags=0 /D "JucePlugin_ARAFactoryID=\"com.yourcompany.Minitonic.factory\"" /D "JucePlugin_ARADocumentArchiveID=\"com.yourcompany.Minitonic.aradocumentarchive.1.0.0\"" /D "JucePlugin_ARACompatibleArchiveIDs=\"\"" /D JUCE_STANDALONE_APPLICATION=JucePlugin_Build_Standalone /D JUCER_VS2026_78A5042=1 /D JUCE_APP_VERSION=1.0.0 /D JUCE_APP_VERSION_HEX=0x10000 /D JUCE_SHARED_CODE=1 /D _LIB /Gm- /EHsc /MD /GS /fp:precise /Zc:wchar_t /Zc:forScope /Zc:inline /GR /std:c++17 /Fo"x64\Release\Shared Code\\" /Fd"x64\Release\Shared Code\\Minitonic.pdb" /external:W4 /Gd /TP /FC /errorReport:queue ..\..\Source\PluginEditor.cpp ..\..\Source\PluginProcessor.cpp
+         PluginEditor.cpp
+         PluginProcessor.cpp
+     5><USER_HOME>\Documents\CODING\Minitonic\Source\PluginProcessor.cpp(302,55): warning C4100: 'index': unreferenced parameter [<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic_SharedCode.vcxproj]
+     5><USER_HOME>\Documents\CODING\Minitonic\Source\PluginProcessor.cpp(306,66): warning C4100: 'index': unreferenced parameter [<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic_SharedCode.vcxproj]
+     5><USER_HOME>\Documents\CODING\Minitonic\Source\PluginProcessor.cpp(311,82): warning C4100: 'newName': unreferenced parameter [<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic_SharedCode.vcxproj]
+     5><USER_HOME>\Documents\CODING\Minitonic\Source\PluginProcessor.cpp(311,55): warning C4100: 'index': unreferenced parameter [<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic_SharedCode.vcxproj]
+         All outputs are up-to-date.
+         All outputs are up-to-date.
+       Lib:
+         C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.51.36231\bin\HostX86\x64\Lib.exe /OUT:"<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\x64\Release\Shared Code\Minitonic.lib" /NOLOGO /MACHINE:X64 /LTCG "x64\Release\Shared Code\\PluginProcessor.obj"
+         "x64\Release\Shared Code\\PluginEditor.obj"
+         "x64\Release\Shared Code\\include_juce_audio_basics.obj"
+         "x64\Release\Shared Code\\include_juce_audio_devices.obj"
+         "x64\Release\Shared Code\\include_juce_audio_formats.obj"
+         "x64\Release\Shared Code\\include_juce_audio_formats_flac_1.obj"
+         "x64\Release\Shared Code\\include_juce_audio_formats_flac_2.obj"
+         "x64\Release\Shared Code\\include_juce_audio_formats_ogg.obj"
+         "x64\Release\Shared Code\\include_juce_audio_formats_opus.obj"
+         "x64\Release\Shared Code\\include_juce_audio_formats_opusfile.obj"
+         "x64\Release\Shared Code\\include_juce_audio_plugin_client_ARA.obj"
+         "x64\Release\Shared Code\\include_juce_audio_processors.obj"
+         "x64\Release\Shared Code\\include_juce_audio_processors_headless.obj"
+         "x64\Release\Shared Code\\include_juce_audio_processors_headless_ara.obj"
+         "x64\Release\Shared Code\\include_juce_audio_processors_headless_lv2_libs.obj"
+         "x64\Release\Shared Code\\include_juce_audio_utils.obj"
+         "x64\Release\Shared Code\\include_juce_core.obj"
+         "x64\Release\Shared Code\\include_juce_core_CompilationTime.obj"
+         "x64\Release\Shared Code\\include_juce_core_zlib.obj"
+         "x64\Release\Shared Code\\include_juce_data_structures.obj"
+         "x64\Release\Shared Code\\include_juce_events.obj"
+         "x64\Release\Shared Code\\include_juce_graphics.obj"
+         "x64\Release\Shared Code\\include_juce_graphics_Harfbuzz.obj"
+         "x64\Release\Shared Code\\include_juce_graphics_libjpg_1.obj"
+         "x64\Release\Shared Code\\include_juce_graphics_libjpg_2.obj"
+         "x64\Release\Shared Code\\include_juce_graphics_libjpg_3.obj"
+         "x64\Release\Shared Code\\include_juce_graphics_libpng.obj"
+         "x64\Release\Shared Code\\include_juce_graphics_libwebp_dec.obj"
+         "x64\Release\Shared Code\\include_juce_graphics_libwebp_dsp_dec.obj"
+         "x64\Release\Shared Code\\include_juce_graphics_libwebp_dsp_dec_avx2.obj"
+         "x64\Release\Shared Code\\include_juce_graphics_libwebp_dsp_dec_sse41.obj"
+         "x64\Release\Shared Code\\include_juce_graphics_libwebp_dsp_enc.obj"
+         "x64\Release\Shared Code\\include_juce_graphics_libwebp_dsp_enc_avx2.obj"
+         "x64\Release\Shared Code\\include_juce_graphics_libwebp_dsp_enc_sse41.obj"
+         "x64\Release\Shared Code\\include_juce_graphics_libwebp_enc.obj"
+         "x64\Release\Shared Code\\include_juce_graphics_libwebp_sharpyuv.obj"
+         "x64\Release\Shared Code\\include_juce_graphics_libwebp_utils.obj"
+         "x64\Release\Shared Code\\include_juce_graphics_lunasvg.obj"
+         "x64\Release\Shared Code\\include_juce_graphics_Sheenbidi.obj"
+         "x64\Release\Shared Code\\include_juce_gui_basics.obj"
+         "x64\Release\Shared Code\\include_juce_gui_basics_2.obj"
+         "x64\Release\Shared Code\\include_juce_gui_basics_3.obj"
+         "x64\Release\Shared Code\\include_juce_gui_basics_4.obj"
+         "x64\Release\Shared Code\\include_juce_gui_basics_5.obj"
+         "x64\Release\Shared Code\\include_juce_gui_extra.obj"
+         Minitonic_SharedCode.vcxproj -> <USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\x64\Release\Shared Code\Minitonic.lib
+       FinalizeBuildStatus:
+         Deleting file "x64\Release\Shared Code\MINITon.3C457ADE.tlog\unsuccessfulbuild".
+         Touching "x64\Release\Shared Code\MINITon.3C457ADE.tlog\Minitonic_SharedCode.lastbuildstate".
+     5>Done Building Project "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic_SharedCode.vcxproj" (default targets).
+     1>Project "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic.sln" (1) is building "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic_VST3.vcxproj.metaproj" (3) on node 1 (default targets).
+     3>Project "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic_VST3.vcxproj.metaproj" (3) is building "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic_VST3.vcxproj" (6) on node 3 (default targets).
+     6>PrepareForBuild:
+         Structured output is enabled. The formatting of compiler diagnostics will reflect the error hierarchy. See https://aka.ms/cpp/structured-output for more details.
+       InitializeBuildStatus:
+         Creating "x64\Release\VST3\Minitonic_VST3.tlog\unsuccessfulbuild" because "AlwaysCreate" was specified.
+         Touching "x64\Release\VST3\Minitonic_VST3.tlog\unsuccessfulbuild".
+       PreBuildEvent:
+         if not exist "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\x64\Release\VST3\\\Minitonic.vst3\" (
+             del /s /q "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\x64\Release\VST3\\\Minitonic.vst3"
+             mkdir "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\x64\Release\VST3\\\Minitonic.vst3"
+         )
+         if not exist "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\x64\Release\VST3\\\Minitonic.vst3\Contents\" (
+             del /s /q "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\x64\Release\VST3\\\Minitonic.vst3\Contents"
+             mkdir "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\x64\Release\VST3\\\Minitonic.vst3\Contents"
+         )
+         if not exist "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\x64\Release\VST3\\\Minitonic.vst3\Contents\x86_64-win\" (
+             del /s /q "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\x64\Release\VST3\\\Minitonic.vst3\Contents\x86_64-win"
+             mkdir "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\x64\Release\VST3\\\Minitonic.vst3\Contents\x86_64-win"
+         )
+         
+         :VCEnd
+     1>Project "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic.sln" (1) is building "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic_StandalonePlugin.vcxproj.metaproj" (2) on node 1 (default targets).
+     2>Project "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic_StandalonePlugin.vcxproj.metaproj" (2) is building "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic_StandalonePlugin.vcxproj" (7) on node 1 (default targets).
+     7>PrepareForBuild:
+         Structured output is enabled. The formatting of compiler diagnostics will reflect the error hierarchy. See https://aka.ms/cpp/structured-output for more details.
+       InitializeBuildStatus:
+         Creating "x64\Release\Standalone Plugin\MINITon.23CA5E2E.tlog\unsuccessfulbuild" because "AlwaysCreate" was specified.
+         Touching "x64\Release\Standalone Plugin\MINITon.23CA5E2E.tlog\unsuccessfulbuild".
+     6>ClCompile:
+         All outputs are up-to-date.
+       ResourceCompile:
+         All outputs are up-to-date.
+       Link:
+         C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.51.36231\bin\HostX86\x64\link.exe /ERRORREPORT:QUEUE /OUT:"<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\x64\Release\VST3\\Minitonic.dll" /NOLOGO Minitonic.lib kernel32.lib user32.lib gdi32.lib winspool.lib comdlg32.lib advapi32.lib shell32.lib ole32.lib oleaut32.lib uuid.lib odbc32.lib odbccp32.lib /MANIFEST /MANIFESTUAC:"level='asInvoker' uiAccess='false'" /manifest:embed /DEBUG /PDB:"x64\Release\VST3\\Minitonic.pdb" /SUBSYSTEM:WINDOWS /LARGEADDRESSAWARE /OPT:REF /OPT:ICF /LTCG /LTCGOUT:"x64\Release\VST3\Minitonic.iobj" /TLBID:1 /DYNAMICBASE /NXCOMPAT /IMPLIB:"<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\x64\Release\VST3\Minitonic.lib" /MACHINE:X64 /DLL x64\Release\VST3\resources.res
+         x64\Release\VST3\\include_juce_audio_plugin_client_VST3.obj
+     7>ClCompile:
+         All outputs are up-to-date.
+       ResourceCompile:
+         All outputs are up-to-date.
+       Link:
+         C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.51.36231\bin\HostX86\x64\link.exe /ERRORREPORT:QUEUE /OUT:"<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\x64\Release\Standalone Plugin\\Minitonic.exe" /NOLOGO Minitonic.lib kernel32.lib user32.lib gdi32.lib winspool.lib comdlg32.lib advapi32.lib shell32.lib ole32.lib oleaut32.lib uuid.lib odbc32.lib odbccp32.lib /MANIFEST /MANIFESTUAC:"level='asInvoker' uiAccess='false'" /manifest:embed /DEBUG /PDB:"x64\Release\Standalone Plugin\\Minitonic.pdb" /SUBSYSTEM:WINDOWS /LARGEADDRESSAWARE /OPT:REF /OPT:ICF /LTCG /LTCGOUT:"x64\Release\Standalone Plugin\Minitonic.iobj" /TLBID:1 /DYNAMICBASE /NXCOMPAT /IMPLIB:"<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\x64\Release\Standalone Plugin\Minitonic.lib" /MACHINE:X64 "x64\Release\Standalone Plugin\resources.res"
+         "x64\Release\Standalone Plugin\\include_juce_audio_plugin_client_Standalone.obj"
+     6>Link:
+            Creating library <USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\x64\Release\VST3\Minitonic.lib and object <USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\x64\Release\VST3\Minitonic.exp
+         Generating code
+     7>Link:
+         Generating code
+     6>Link:
+         Finished generating code
+         Minitonic_VST3.vcxproj -> <USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\x64\Release\VST3\Minitonic.dll
+       PostBuildEvent:
+         copy /Y "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\x64\Release\VST3\\Minitonic.dll" "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\x64\Release\VST3\\Minitonic.vst3\Contents\x86_64-win\Minitonic.vst3"
+         if exist "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\x64\Release\VST3\\Minitonic.vst3\Contents\Resources\moduleinfo.json" (
+             del /s /q "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\x64\Release\VST3\\Minitonic.vst3\Contents\Resources\moduleinfo.json"
+         )
+         if not exist "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\x64\Release\VST3\\Minitonic.vst3\Contents\Resources\" (
+             mkdir "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\x64\Release\VST3\\Minitonic.vst3\Contents\Resources\"
+         )
+         echo "running "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Win32\Release\VST3 Manifest Helper\juce_vst3_helper.exe" > "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\x64\Release\VST3\\Minitonic.vst3\Contents\Resources\moduleinfo.json""
+         "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Win32\Release\VST3 Manifest Helper\juce_vst3_helper.exe" > "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\x64\Release\VST3\\Minitonic.vst3\Contents\Resources\moduleinfo.json"
+         
+         :VCEnd
+                 1 file(s) copied.
+         Deleted file - <USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\x64\Release\VST3\Minitonic.vst3\Contents\Resources\moduleinfo.json
+         "running "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Win32\Release\VST3 Manifest Helper\juce_vst3_helper.exe" > "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\x64\Release\VST3\\Minitonic.vst3\Contents\Resources\moduleinfo.json""
+       FinalizeBuildStatus:
+         Deleting file "x64\Release\VST3\Minitonic_VST3.tlog\unsuccessfulbuild".
+         Touching "x64\Release\VST3\Minitonic_VST3.tlog\Minitonic_VST3.lastbuildstate".
+     6>Done Building Project "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic_VST3.vcxproj" (default targets).
+     3>Done Building Project "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic_VST3.vcxproj.metaproj" (default targets).
+     7>Link:
+         Finished generating code
+         Minitonic_StandalonePlugin.vcxproj -> <USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\x64\Release\Standalone Plugin\Minitonic.exe
+       FinalizeBuildStatus:
+         Deleting file "x64\Release\Standalone Plugin\MINITon.23CA5E2E.tlog\unsuccessfulbuild".
+         Touching "x64\Release\Standalone Plugin\MINITon.23CA5E2E.tlog\Minitonic_StandalonePlugin.lastbuildstate".
+     7>Done Building Project "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic_StandalonePlugin.vcxproj" (default targets).
+     2>Done Building Project "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic_StandalonePlugin.vcxproj.metaproj" (default targets).
+     1>Done Building Project "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic.sln" (default targets).
+
+Build succeeded.
+
+       "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic.sln" (default target) (1) ->
+       "<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic_SharedCode.vcxproj" (default target) (5) ->
+       (ClCompile target) -> 
+         <USER_HOME>\Documents\CODING\Minitonic\Source\PluginProcessor.cpp(302,55): warning C4100: 'index': unreferenced parameter [<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic_SharedCode.vcxproj]
+         <USER_HOME>\Documents\CODING\Minitonic\Source\PluginProcessor.cpp(306,66): warning C4100: 'index': unreferenced parameter [<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic_SharedCode.vcxproj]
+         <USER_HOME>\Documents\CODING\Minitonic\Source\PluginProcessor.cpp(311,82): warning C4100: 'newName': unreferenced parameter [<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic_SharedCode.vcxproj]
+         <USER_HOME>\Documents\CODING\Minitonic\Source\PluginProcessor.cpp(311,55): warning C4100: 'index': unreferenced parameter [<USER_HOME>\Documents\CODING\Minitonic\Builds\VisualStudio2026\Minitonic_SharedCode.vcxproj]
+
+    4 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:01:07.98

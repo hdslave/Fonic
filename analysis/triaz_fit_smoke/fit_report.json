@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "target_root": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions",
+  "reference_note": 60,
+  "reference_velocity": 127,
+  "snapping": "excluded/disabled",
+  "entries": [
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\Kick Electronic\\808\\wa-triaz-kick_elec-808-afro_crack.wav",
+      "relative_target": "Triaz Core 01\\Kick Electronic\\808\\wa-triaz-kick_elec-808-afro_crack.wav",
+      "preset": "analysis\\triaz_fit_smoke\\presets\\Kick Electronic\\808\\wa-triaz-kick_elec-808-afro_crack.vstpreset",
+      "target_preview": null,
+      "fit_preview": null,
+      "seed_preset": "Presets\\Pitched Patches\\SC Bass Jungle.vstpreset",
+      "seed_name": "SC Bass Jungle",
+      "inherited_velocity": {
+        "velOsc": 0.206646,
+        "velNoise": 0.876302,
+        "velMod": 0.249556
+      },
+      "initial_loss": 6.476794918117048,
+      "final_loss": 3.2777473568509956,
+      "improvement": 3.1990475612660525,
+      "parts": {
+        "mel_fast": 0.6782479882240295,
+        "mel_mid": 0.8916568160057068,
+        "low_spectrum": 1.4118748903274536,
+        "envelope": 0.09211444854736328,
+        "transient": 0.17352943122386932,
+        "loudness": 0.2585089441096997,
+        "stereo": 0.5390950601614221
+      },
+      "evaluations": 720,
+      "stop": "{'maxiter': 60}",
+      "params": {
+        "oscWave": 0.1330228673753529,
+        "oscFreq": 28.574664861616387,
+        "oscAttack": 0.4736174667607943,
+        "oscDecay": 598.5117016252531,
+        "pitchModShape": 0.0,
+        "pitchModRate": 1.4855930494973622,
+        "pitchModAmt": -39.42662560741235,
+        "noiseFiltMode": 0.4189761626584585,
+        "noiseFiltFreq": 47.872091912408685,
+        "noiseQ": 25.913860504289538,
+        "noiseEnvShape": 0.0,
+        "noiseAttack": 0.06674213578088023,
+        "noiseDecay": 96.8359326634134,
+        "noiseStereo": 0.0,
+        "mix": 0.5900464955682962,
+        "eqFreq": 76.53954244724518,
+        "eqGain": -7.218909244404294,
+        "distort": 0.250457742197326,
+        "level": 9.876540489401847,
+        "pan": 0.09081284247124533,
+        "velOsc": 0.206646,
+        "velNoise": 0.876302,
+        "velMod": 0.249556
+      },
+      "seed_distance": 1.7701659943731438
+    }
+  ],
+  "elapsed_seconds": 6.453381299972534
+}

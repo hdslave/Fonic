@@ -1,0 +1,5 @@
+<USER_HOME>\AppData\Roaming\Python\Python312\site-packages\numpy\lib\function_base.py:2897: RuntimeWarning: invalid value encountered in divide
+  c /= stddev[:, None]
+orig [   nan  0.999  0.034  0.017 -0.018 -0.006]
+clon [   nan  0.999  0.155 -0.062  0.043  0.038]
+rms L/R orig 0.0631054 0.06473851 clone 0.064110816 0.063988574

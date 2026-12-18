@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: MIT
+//
+// Pitch and time snapping, ported unchanged from the JUCE plug-in (Source/PluginProcessor.cpp) so both plug-ins
+// quantize identically. Pitch snap moves a frequency to the nearest note of the key/mode's scale, restricted to the
+// degrees the degree mask allows. Time snap moves a millisecond value to the nearest musical duration of the tempo:
+// beat divisions 1/2..1/512 and multi-beat lengths up to 32 beats, each plain, dotted and triplet.
+#pragma once
+
+#include <cmath>
+#include <initializer_list>
+
+namespace mini
+{
+constexpr int kModeIntervals[7][7] = {
+    {0, 2, 4, 5, 7, 9, 11}, // Ionian
+    {0, 2, 3, 5, 7, 9, 10}, // Dorian
+    {0, 1, 3, 5, 7, 8, 10}, // Phrygian
+    {0, 2, 4, 6, 7, 9, 11}, // Lydian
+    {0, 2, 4, 5, 7, 9, 10}, // Mixolydian
+    {0, 2, 3, 5, 7, 8, 10}, // Aeolian
+    {0, 1, 3, 5, 6, 8, 10}  // Locrian
+};
+inline const char* const* keyNames()
+{
+    static const char* const n[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    return n;
+}
+inline const char* const* modeNames()
+{
+    static const char* const n[] = {"Ionian", "Dorian", "Phrygian", "Lydian", "Mixolydian", "Aeolian", "Locrian"};
+    return n;
+}
+
+inline double snapFrequency(double frequency, int key, int mode, int degreeMask)
+{
+    if (degreeMask == 0)
+        return frequency;
+    key = ((key % 12) + 12) % 12;
+    mode = mode < 0 ? 0 : mode > 6 ? 6 : mode;
+    bool allowed[12] = {};
+    for (int degree = 0; degree < 7; ++degree)
+        if ((degreeMask & (1 << degree)) != 0)
+            allowed[(key + kModeIntervals[mode][degree]) % 12] = true;
+
+    const double targetMidi = 69.0 + 12.0 * std::log2(frequency / 440.0);
+    double bestDistance = 1.0e9;
+    int bestMidi = -1;
+    for (int midi = 16; midi <= 135; ++midi) // exactly covers the 20 Hz .. 20 kHz range
+    {
+        if (! allowed[midi % 12])
+            continue;
+        const double distance = std::fabs(midi - targetMidi);
+        if (distance < bestDistance)
+        {
+            bestDistance = distance;
+            bestMidi = midi;
+        }
+    }
+    return bestMidi < 0 ? frequency : 440.0 * std::pow(2.0, (bestMidi - 69) / 12.0);
+}
+
+inline double snapTime(double ms, double bpm)
+{
+    if (ms <= 0.0)
+        return 0.0;
+    bpm = bpm < 20.0 ? 20.0 : bpm > 999.0 ? 999.0 : bpm;
+    const double beat = 60000.0 / bpm;
+    double best = ms, bestDistance = 1.0e18;
+    for (int e = -5; e <= 9; ++e)
+    {
+        const double len = beat * std::pow(2.0, -(double) e);
+        for (double variant : {1.0, 1.5, 2.0 / 3.0})
+        {
+            const double candidate = len * variant;
+            const double distance = std::fabs(candidate - ms);
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                best = candidate;
+            }
+        }
+    }
+    return best;
+}
+} // namespace mini

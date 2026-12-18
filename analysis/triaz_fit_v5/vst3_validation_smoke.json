@@ -1,0 +1,33 @@
+{
+  "report": "<USER_HOME>\\Documents\\CODING\\Minitonic\\analysis\\triaz_fit_v5\\fit_report.json",
+  "count": 3,
+  "ok_count": 2,
+  "mean_render_correlation": 0.9476724927441887,
+  "max_render_diff": 0.4975510239601135,
+  "entries": [
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\Blocks & Bells\\Cowbell\\wa-triaz-blocks_bells-cowbell-bell_delicious_03.wav",
+      "preset": "<USER_HOME>\\Documents\\CODING\\Minitonic\\analysis\\triaz_fit_v5\\presets\\Blocks & Bells\\Cowbell\\wa-triaz-blocks_bells-cowbell-bell_delicious_03.vstpreset",
+      "ok": false,
+      "param_mismatches": [],
+      "render_correlation": 0.843019388012578,
+      "render_max_diff": 0.4975510239601135
+    },
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\Claps\\Acoustic\\wa-triaz-claps-acoustic-industrial_clap.wav",
+      "preset": "<USER_HOME>\\Documents\\CODING\\Minitonic\\analysis\\triaz_fit_v5\\presets\\Claps\\Acoustic\\wa-triaz-claps-acoustic-industrial_clap.vstpreset",
+      "ok": true,
+      "param_mismatches": [],
+      "render_correlation": 0.9999980902199883,
+      "render_max_diff": 0.0015078737633302808
+    },
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\Crash\\Room\\wa-triaz-crash-room-chamber_crash.wav",
+      "preset": "<USER_HOME>\\Documents\\CODING\\Minitonic\\analysis\\triaz_fit_v5\\presets\\Crash\\Room\\wa-triaz-crash-room-chamber_crash.vstpreset",
+      "ok": true,
+      "param_mismatches": [],
+      "render_correlation": 1.0,
+      "render_max_diff": 4.351139068603516e-06
+    }
+  ]
+}

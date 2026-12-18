@@ -1,0 +1,144 @@
+1 111 Bass Drum Patches/AC BD Back 8.8 0.6 -0.2 -0.2
+2 111 Bass Drum Patches/AC BD China 0.9 0.3 0.2 0.3
+3 111 Bass Drum Patches/AC BD Dito 1.9 0.6 -1.4 0.3
+4 111 Bass Drum Patches/AC BD Dream -0.1 -0.5 -0.5 -0.4
+5 111 Bass Drum Patches/AC BD Driver 0.2 0.1 0.5 0.1
+6 111 Bass Drum Patches/AC BD Raw -0.3 0.3 0.4 0.3
+7 111 Bass Drum Patches/DS BD Acid -0.8 0.3 0.2 0.3
+8 111 Bass Drum Patches/DS BD Blizzard 0.3 0.3 0.2 0.3
+9 111 Bass Drum Patches/DS BD Digit -0.8 0.3 0.2 0.3
+10 111 Bass Drum Patches/JvB BD Adept 0.3 0.4 0.2 0.3
+11 111 Bass Drum Patches/JvB BD Beadnik 0.3 0.6 0.3 0.4
+12 111 Bass Drum Patches/JvB BD Blast 0.1 0.2 0.2 0.2
+13 111 Bass Drum Patches/JvB BD Boogie 0.2 0.3 0.2 0.3
+14 111 Bass Drum Patches/JvB BD Can 0.1 0.7 0.3 0.4
+15 111 Bass Drum Patches/JvB BD Centrix 0.2 0.3 0.2 0.2
+16 111 Bass Drum Patches/JvB BD Deo 0.2 0.2 0.1 0.2
+17 111 Bass Drum Patches/JvB BD Drop 0.0 -0.2 -0.1 -0.1
+18 111 Bass Drum Patches/JvB BD Eiffel -0.1 0.4 0.3 0.4
+19 111 Bass Drum Patches/JvB BD Fruity 1.1 -0.5 -0.5 -0.5
+20 111 Bass Drum Patches/JvB BD Gargoyle 2.7 -0.1 -0.1 0.0
+21 111 Bass Drum Patches/JvB BD Helix 0.2 0.3 0.1 0.2
+22 111 Bass Drum Patches/JvB BD Ior 0.1 0.2 0.2 0.2
+23 111 Bass Drum Patches/JvB BD Kaos -9.9 0.2 -0.0 0.4
+24 111 Bass Drum Patches/JvB BD Loader -0.2 0.2 0.0 0.3
+25 111 Bass Drum Patches/JvB BD Mars -0.1 0.2 0.2 0.2
+26 111 Bass Drum Patches/JvB BD Moaner 0.3 0.2 0.1 0.3
+27 111 Bass Drum Patches/JvB BD Neo 0.3 0.4 0.2 0.4
+28 111 Bass Drum Patches/JvB BD Onyx 0.4 0.2 0.3 0.3
+29 111 Bass Drum Patches/JvB BD Phunk 0.1 0.3 0.3 0.3
+30 111 Bass Drum Patches/JvB BD Zoner 0.2 0.2 0.1 0.2
+31 111 Bass Drum Patches/RD BKick1 -0.1 0.0 -0.0 0.0
+32 111 Bass Drum Patches/RD BoomKick 0.0 -0.1 -0.1 0.0
+33 111 Bass Drum Patches/RD BrokenKick 6.5 -0.2 0.7 0.2
+34 111 Bass Drum Patches/RD CompressedKick 0.4 0.2 0.2 0.3
+35 111 Bass Drum Patches/RD Electro2Kick 0.2 0.2 0.1 0.2
+36 111 Bass Drum Patches/RD Electro3Kick 0.2 0.2 0.2 0.2
+37 111 Bass Drum Patches/RD ElectroKick 0.3 -0.2 0.3 0.3
+38 111 Bass Drum Patches/RD GKick1 0.1 0.2 0.0 0.2
+39 111 Bass Drum Patches/RD GKick2 -0.6 -0.5 1.1 -0.0
+40 111 Bass Drum Patches/RD HHKick1 0.2 0.2 0.2 0.2
+41 111 Bass Drum Patches/RD HKick1 -0.1 -1.0 -1.0 -1.0
+42 111 Bass Drum Patches/RD OKick 0.0 0.0 -0.1 -0.0
+43 111 Bass Drum Patches/RD SolidKick 0.2 0.0 -0.0 0.0
+44 111 Bass Drum Patches/RD StereoKick 0.3 0.6 0.2 0.3
+45 111 Bass Drum Patches/RD Tough2Kick -0.0 0.2 0.2 0.2
+46 111 Bass Drum Patches/RD ToughKick 0.3 0.1 0.2 0.2
+47 111 Bass Drum Patches/RD UnstableKick -3.8 0.2 -1.4 0.2
+48 111 Bass Drum Patches/RD WarmKick 0.3 0.3 0.5 0.4
+49 111 Bass Drum Patches/SC BD 2 SD 0.6 0.3 0.5 0.3
+50 111 Bass Drum Patches/SC BD Alpha 0.4 0.5 0.3 0.4
+51 111 Bass Drum Patches/SC BD Analogic 0.0 0.0 0.7 0.0
+52 111 Bass Drum Patches/SC BD BasketBall 3.2 0.0 -0.2 -0.0
+53 111 Bass Drum Patches/SC BD Bizzy 0.1 -0.3 0.1 0.1
+54 111 Bass Drum Patches/SC BD Bloody 0.8 0.8 0.2 0.3
+55 111 Bass Drum Patches/SC BD Bubble 0.4 0.6 0.5 0.5
+56 111 Bass Drum Patches/SC BD ChipHop 0.1 -0.3 -0.0 -0.1
+57 111 Bass Drum Patches/SC BD ConVolve -0.1 0.1 0.7 0.1
+58 111 Bass Drum Patches/SC BD DeNormal -1.0 0.3 0.3 0.3
+59 111 Bass Drum Patches/SC BD Drain -0.2 0.4 0.3 0.4
+60 111 Bass Drum Patches/SC BD Elec Hi -0.1 0.5 0.5 0.4
+61 111 Bass Drum Patches/SC BD Elec Lo -0.9 0.4 0.3 0.4
+62 111 Bass Drum Patches/SC BD Etnoch -0.2 -0.5 -0.0 -0.5
+63 111 Bass Drum Patches/SC BD Evil 0.9 0.2 0.1 0.2
+64 111 Bass Drum Patches/SC BD Fella -0.2 0.4 0.3 0.4
+65 111 Bass Drum Patches/SC BD Flonk -0.3 -0.4 -0.4 -0.3
+66 111 Bass Drum Patches/SC BD GameBoy 0.8 0.0 0.0 0.0
+67 111 Bass Drum Patches/SC BD Katalys 0.2 0.3 0.2 0.3
+68 111 Bass Drum Patches/SC BD Lemon 0.5 0.3 0.1 0.3
+69 111 Bass Drum Patches/SC BD March 1.6 -0.8 -2.5 -1.6
+70 111 Bass Drum Patches/SC BD Nexus 0.2 0.5 0.4 0.4
+71 111 Bass Drum Patches/SC BD Progress 1.6 -0.4 -0.4 -0.4
+72 111 Bass Drum Patches/SC BD Rhubarb 0.4 0.2 0.4 0.3
+73 111 Bass Drum Patches/SC BD Schmack -0.9 0.3 0.2 0.3
+74 111 Bass Drum Patches/SC BD Squares 0.3 0.4 0.2 0.3
+75 111 Bass Drum Patches/SC BD Sweng 3.8 1.3 -0.3 0.5
+76 111 Bass Drum Patches/SC BD Tone -0.9 0.5 0.0 0.5
+77 111 Bass Drum Patches/SC BD Trench -4.1 -0.5 0.3 -0.2
+78 111 Bass Drum Patches/SC BD Turbine 2.1 -0.2 0.5 0.2
+79 111 Pitched Patches/DS MadBass 0.2 0.2 0.2 0.3
+80 111 Pitched Patches/DS PeckerBass -0.5 0.4 0.2 0.0
+81 111 Pitched Patches/DS StompBass 0.6 0.6 0.5 0.1
+82 111 Pitched Patches/JN CoconutBass 0.1 0.3 0.2 0.3
+83 111 Pitched Patches/RD BBass 0.3 0.3 0.3 0.3
+84 111 Pitched Patches/RD DBass 0.0 -0.0 -0.0 -0.0
+85 111 Pitched Patches/RD HSynth 0.1 0.1 0.1 0.1
+86 111 Pitched Patches/SC Bass Drain 0.3 0.3 0.3 0.3
+87 111 Pitched Patches/SC Bass Fleshy -0.5 0.3 -0.2 0.2
+88 111 Pitched Patches/SC Bass Freon 0.0 0.2 0.2 0.2
+89 111 Pitched Patches/SC Bass In Face -0.4 1.4 -0.9 0.4
+90 111 Pitched Patches/SC Bass Jungle 5.3 -0.3 -0.3 -0.3
+91 111 Pitched Patches/SC Bass Katalys 4.7 -1.3 2.6 0.0
+92 111 Pitched Patches/SC Bass Nexus -3.5 0.3 -0.5 0.0
+93 111 Pitched Patches/SC Bass Reverse -2.8 0.2 0.3 0.3
+94 111 Pitched Patches/SC Bass Tremolo -0.6 0.2 0.2 0.2
+95 111 Pitched Patches/SC Bass Trench 0.3 0.4 0.1 1.4
+96 111 Pitched Patches/SC Bass Vibro 0.3 0.3 0.3 0.4
+97 111 Pitched Patches/SC Chord Sine 0.1 -1.3 -0.0 0.3
+98 111 Pitched Patches/SC Fuzz Bomb 3.2 -0.7 0.6 0.1
+99 111 Pitched Patches/SC Fuzz Drone 0.6 -0.7 0.2 0.3
+100 111 Pitched Patches/SC Fuzz Nosy -0.6 -1.3 0.8 -0.1
+101 111 Pitched Patches/SC Keys Delicate 6.8 -1.4 -3.5 0.5
+102 111 Pitched Patches/SC Keys Freon 0.2 0.1 0.4 0.2
+103 111 Pitched Patches/SC Keys Harsh 2.7 0.3 -0.3 0.7
+104 111 Pitched Patches/SC Lead Alpha 0.1 -2.1 -0.9 -0.1
+105 111 Pitched Patches/SC Lead Disharm 0.5 0.1 0.0 0.4
+106 111 Pitched Patches/SC Lead Gtr 2.8 0.4 4.6 0.2
+107 111 Pitched Patches/SC Lead Simplesine -12.4 -6.0 -2.6 0.0
+108 111 Pitched Patches/SC Lead Vibro 5.4 0.8 0.8 0.4
+109 111 Pitched Patches/SC Lips 2 Tones 1.1 -3.1 2.1 1.3
+110 111 Pitched Patches/SC Lips Brassy -0.8 -0.1 -1.7 0.2
+111 111 Pitched Patches/SC Lips Fluty 2.2 4.5 0.7 2.3
+
+worst 40-80 deficits
+Pitched Patches/SC Lead Simplesine -12.4 -6.0 -2.6 0.0 osc 523.3 wave 0.0 eq 523.3 0.0 dist 0.0 mix 0.0
+Pitched Patches/SC Lips 2 Tones 1.1 -3.1 2.1 1.3 osc 523.3 wave 0.0 eq 1335.6 16.4 dist 0.0 mix 0.5
+Pitched Patches/SC Lead Alpha 0.1 -2.1 -0.9 -0.1 osc 261.4 wave 2.0 eq 4055.9 28.5 dist 0.0 mix 0.4
+Pitched Patches/SC Keys Delicate 6.8 -1.4 -3.5 0.5 osc 1040.5 wave 0.0 eq 752.6 36.9 dist 0.29626673459999997 mix 0.78
+Pitched Patches/SC Fuzz Nosy -0.6 -1.3 0.8 -0.1 osc 523.3 wave 2.0 eq 6738.9 24.1 dist 0.3333333433 mix 0.44
+Pitched Patches/SC Chord Sine 0.1 -1.3 -0.0 0.3 osc 523.3 wave 0.0 eq 1826.7 0.0 dist 0.0 mix 0.5
+Pitched Patches/SC Bass Katalys 4.7 -1.3 2.6 0.0 osc 261.6 wave 0.0 eq 3852.4 0.0 dist 0.5151764679 mix 0.76
+Bass Drum Patches/RD HKick1 -0.1 -1.0 -1.0 -1.0 osc 60.2 wave 1.0 eq 75.8 19.5 dist 0.506239593 mix 0.5
+Bass Drum Patches/SC BD March 1.6 -0.8 -2.5 -1.6 osc 54.2 wave 0.0 eq 632.5 0.0 dist 0.1432218552 mix 0.39
+Pitched Patches/SC Fuzz Drone 0.6 -0.7 0.2 0.3 osc 261.6 wave 1.0 eq 148.0 -29.8 dist 0.3916090131 mix 0.27
+Pitched Patches/SC Fuzz Bomb 3.2 -0.7 0.6 0.1 osc 261.6 wave 1.0 eq 3852.4 0.0 dist 0.8500000238 mix 0.68
+Bass Drum Patches/RD GKick2 -0.6 -0.5 1.1 -0.0 osc 56.4 wave 0.0 eq 71.0 -25.4 dist 0.16666667159999998 mix 0.0
+Bass Drum Patches/SC BD Trench -4.1 -0.5 0.3 -0.2 osc 56.5 wave 1.0 eq 55.4 16.4 dist 0.48076000809999997 mix 0.09
+Bass Drum Patches/SC BD Etnoch -0.2 -0.5 -0.0 -0.5 osc 51.4 wave 0.0 eq 844.7 22.8 dist 0.16666600110000002 mix 0.09
+Bass Drum Patches/JvB BD Fruity 1.1 -0.5 -0.5 -0.5 osc 53.2 wave 1.0 eq 9463.0 -39.2 dist 0.1700000018 mix 0.0
+
+worst 80-160 deficits
+Pitched Patches/SC Keys Delicate 6.8 -1.4 -3.5 0.5
+Pitched Patches/SC Lead Simplesine -12.4 -6.0 -2.6 0.0
+Bass Drum Patches/SC BD March 1.6 -0.8 -2.5 -1.6
+Pitched Patches/SC Lips Brassy -0.8 -0.1 -1.7 0.2
+Bass Drum Patches/AC BD Dito 1.9 0.6 -1.4 0.3
+Bass Drum Patches/RD UnstableKick -3.8 0.2 -1.4 0.2
+Bass Drum Patches/RD HKick1 -0.1 -1.0 -1.0 -1.0
+Pitched Patches/SC Bass In Face -0.4 1.4 -0.9 0.4
+Pitched Patches/SC Lead Alpha 0.1 -2.1 -0.9 -0.1
+Pitched Patches/SC Bass Nexus -3.5 0.3 -0.5 0.0
+Bass Drum Patches/JvB BD Fruity 1.1 -0.5 -0.5 -0.5
+Bass Drum Patches/AC BD Dream -0.1 -0.5 -0.5 -0.4
+
+means 0.32172707306141546 0.05095002484621502 0.10323142781539976

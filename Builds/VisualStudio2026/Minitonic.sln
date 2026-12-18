@@ -1,0 +1,46 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 11.00
+# Visual Studio Version 18
+
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Minitonic - Standalone Plugin", "Minitonic_StandalonePlugin.vcxproj", "{23CA5E2E-024F-0C48-965B-0A5001E700BD}"
+	ProjectSection(ProjectDependencies) = postProject
+		{3C457ADE-F3B1-D780-0FDC-029953B6D138} = {3C457ADE-F3B1-D780-0FDC-029953B6D138}
+	EndProjectSection
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Minitonic - VST3", "Minitonic_VST3.vcxproj", "{3FC601E7-F6C9-762D-CFD4-BEC04EF18B99}"
+	ProjectSection(ProjectDependencies) = postProject
+		{3C457ADE-F3B1-D780-0FDC-029953B6D138} = {3C457ADE-F3B1-D780-0FDC-029953B6D138}
+		{649FCE9B-837B-1E86-F856-DB89419D6A25} = {649FCE9B-837B-1E86-F856-DB89419D6A25}
+	EndProjectSection
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Minitonic - Shared Code", "Minitonic_SharedCode.vcxproj", "{3C457ADE-F3B1-D780-0FDC-029953B6D138}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Minitonic - VST3 Manifest Helper", "Minitonic_VST3ManifestHelper.vcxproj", "{649FCE9B-837B-1E86-F856-DB89419D6A25}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|x64 = Debug|x64
+		Release|x64 = Release|x64
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{3FC601E7-F6C9-762D-CFD4-BEC04EF18B99}.Debug|x64.ActiveCfg = Debug|x64
+		{3FC601E7-F6C9-762D-CFD4-BEC04EF18B99}.Debug|x64.Build.0 = Debug|x64
+		{3FC601E7-F6C9-762D-CFD4-BEC04EF18B99}.Release|x64.ActiveCfg = Release|x64
+		{3FC601E7-F6C9-762D-CFD4-BEC04EF18B99}.Release|x64.Build.0 = Release|x64
+		{23CA5E2E-024F-0C48-965B-0A5001E700BD}.Debug|x64.ActiveCfg = Debug|x64
+		{23CA5E2E-024F-0C48-965B-0A5001E700BD}.Debug|x64.Build.0 = Debug|x64
+		{23CA5E2E-024F-0C48-965B-0A5001E700BD}.Release|x64.ActiveCfg = Release|x64
+		{23CA5E2E-024F-0C48-965B-0A5001E700BD}.Release|x64.Build.0 = Release|x64
+		{3C457ADE-F3B1-D780-0FDC-029953B6D138}.Debug|x64.ActiveCfg = Debug|x64
+		{3C457ADE-F3B1-D780-0FDC-029953B6D138}.Debug|x64.Build.0 = Debug|x64
+		{3C457ADE-F3B1-D780-0FDC-029953B6D138}.Release|x64.ActiveCfg = Release|x64
+		{3C457ADE-F3B1-D780-0FDC-029953B6D138}.Release|x64.Build.0 = Release|x64
+		{649FCE9B-837B-1E86-F856-DB89419D6A25}.Debug|x64.ActiveCfg = Debug|Win32
+		{649FCE9B-837B-1E86-F856-DB89419D6A25}.Debug|x64.Build.0 = Debug|Win32
+		{649FCE9B-837B-1E86-F856-DB89419D6A25}.Release|x64.ActiveCfg = Release|Win32
+		{649FCE9B-837B-1E86-F856-DB89419D6A25}.Release|x64.Build.0 = Release|Win32
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+EndGlobal

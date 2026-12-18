@@ -1,0 +1,19 @@
+patch hit d20-40 d40-80 d80-160
+SC BD March 0 1.86 -2.71 -3.63
+SC BD March 1 1.66 -0.91 -0.9
+SC BD March 2 1.53 0.09 -1.93
+SC BD March 3 -2.2 0.74 4.73
+SC BD March 4 -4.74 -1.46 -1.61
+SC BD March 5 0.71 2.65 0.12
+RD HKick1 0 2.48 -3.53 0.43
+RD HKick1 1 0.68 -1.02 -1.42
+RD HKick1 2 -4.29 -3.11 -0.42
+RD HKick1 3 3.86 3.26 3.66
+RD HKick1 4 3.31 5.68 1.0
+RD HKick1 5 -1.08 -1.58 1.32
+SC BD Turbine 0 1.38 -0.94 -4.28
+SC BD Turbine 1 2.89 -5.17 -0.24
+SC BD Turbine 2 -2.6 0.18 -3.95
+SC BD Turbine 3 -0.09 0.09 3.25
+SC BD Turbine 4 -2.55 -1.8 -3.08
+SC BD Turbine 5 0.53 -1.25 -1.54

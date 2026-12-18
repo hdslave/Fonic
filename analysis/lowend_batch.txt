@@ -1,0 +1,65 @@
+patch d20-80 d80-160 rmsD
+Bass Drum Patches/AC BD Back 0.8 -0.2 -0.2
+Bass Drum Patches/AC BD China 0.4 0.2 0.3
+Bass Drum Patches/AC BD Dito 0.6 -1.4 0.3
+Bass Drum Patches/AC BD Dream -0.5 -0.5 -0.4
+Bass Drum Patches/AC BD Driver 0.1 0.5 0.1
+Bass Drum Patches/AC BD Raw 0.3 0.5 0.3
+Effect Patches/AC FX Back 0.5 -2.1 0.3
+Effect Patches/AC FX China -0.6 -0.5 -0.0
+Effect Patches/AC FX Dito 1.4 -0.0 0.2
+Effect Patches/AC FX Driver 0.1 -0.1 -0.0
+Effect Patches/AC FX Moody 0.2 0.3 0.3
+Effect Patches/AC FX Raw 0.5 4.8 -0.2
+Hi-hats And Cymbal Patches/AC HH Back -40.2 -26.1 -0.8
+Hi-hats And Cymbal Patches/AC HH Dito 4.6 -0.3 0.0
+Hi-hats And Cymbal Patches/AC HH Raw -1.0 -0.2 0.0
+Hi-hats And Cymbal Patches/DS CH ZeBass -51.5 -41.6 -2.0
+Hi-hats And Cymbal Patches/DS OH Acid -0.5 -1.2 -0.8
+Hi-hats And Cymbal Patches/RD ChunkyHat 2.2 -2.4 -0.6
+Percussion Patches/AC Clap China 0.1 1.0 -0.7
+Percussion Patches/AC Perc Dito 0.3 -5.2 1.2
+Percussion Patches/AC Perc Moody 12.4 4.6 0.3
+Percussion Patches/AC Tom Moody 2.3 0.2 0.4
+Percussion Patches/DS Tom Blizzard 0.5 0.3 0.4
+Percussion Patches/JN MetalGuiro 0.3 1.1 3.8
+Pitched Patches/DS MadBass 0.2 0.2 0.3
+Pitched Patches/DS PeckerBass 0.4 0.2 0.0
+Pitched Patches/DS StompBass 0.6 0.5 0.1
+Pitched Patches/JN CoconutBass 0.3 0.2 0.3
+Pitched Patches/RD BBass 0.3 0.3 0.3
+Pitched Patches/RD DBass -0.0 -0.0 -0.0
+PO32 Factory Patches/PO32 10L (rimshot) -1.2 -0.7 -0.3
+PO32 Factory Patches/PO32 10R (sd 3) 1.6 3.0 0.3
+PO32 Factory Patches/PO32 11L (tamb) 0.5 1.0 -0.1
+PO32 Factory Patches/PO32 11R (crash) 0.7 0.2 -0.2
+PO32 Factory Patches/PO32 12L (clap short) -4.1 0.5 2.1
+PO32 Factory Patches/PO32 12R (clap long) 0.9 0.6 0.2
+Snare Drum Patches/AC SD Back 2.0 -3.0 -1.9
+Snare Drum Patches/AC SD China 2.3 -3.9 -1.0
+Snare Drum Patches/AC SD Danc3 -0.5 1.8 0.4
+Snare Drum Patches/AC SD Dito 0.3 0.1 0.3
+Snare Drum Patches/AC SD Driver1 1.4 -1.5 0.8
+Snare Drum Patches/AC SD Driver2 0.0 -0.0 0.2
+
+means -1.4557063602687041 -1.6446135462120761 0.08748328095645688
+worst low deficit
+Hi-hats And Cymbal Patches/DS CH ZeBass -51.5 -41.6 -2.0 osc 1967.2 wave 2.0 eq 13715.5 40.0 mix 1.0
+Hi-hats And Cymbal Patches/AC HH Back -40.2 -26.1 -0.8 osc 632.5 wave 0.0 eq 1888.1 26.7 mix 1.0
+PO32 Factory Patches/PO32 12L (clap short) -4.1 0.5 2.1 osc 946.3 wave 1.0 eq 973.9 25.3 mix 0.9499969482
+PO32 Factory Patches/PO32 10L (rimshot) -1.2 -0.7 -0.3 osc 616.1 wave 0.0 eq 1111.7 34.5 mix 0.5
+Hi-hats And Cymbal Patches/AC HH Raw -1.0 -0.2 0.0 osc 632.5 wave 1.0 eq 632.5 0.0 mix 0.6666666269
+Effect Patches/AC FX China -0.6 -0.5 -0.0 osc 186.0 wave 1.0 eq 3552.8 39.7 mix 0.6518285871
+Snare Drum Patches/AC SD Danc3 -0.5 1.8 0.4 osc 299.2 wave 1.0 eq 632.5 0.0 mix 0.5
+Hi-hats And Cymbal Patches/DS OH Acid -0.5 -1.2 -0.8 osc 8800.7 wave 0.0 eq 11861.5 12.1 mix 0.4274511039
+Bass Drum Patches/AC BD Dream -0.5 -0.5 -0.4 osc 75.2 wave 0.0 eq 2244.0 0.0 mix 0.2583333254
+Pitched Patches/RD DBass -0.0 -0.0 -0.0 osc 65.1 wave 1.0 eq 3033.7 -24.2 mix 0.0
+low excess
+Percussion Patches/AC Perc Moody 12.4 4.6 0.3
+Hi-hats And Cymbal Patches/AC HH Dito 4.6 -0.3 0.0
+Snare Drum Patches/AC SD China 2.3 -3.9 -1.0
+Percussion Patches/AC Tom Moody 2.3 0.2 0.4
+Hi-hats And Cymbal Patches/RD ChunkyHat 2.2 -2.4 -0.6
+Snare Drum Patches/AC SD Back 2.0 -3.0 -1.9
+PO32 Factory Patches/PO32 10R (sd 3) 1.6 3.0 0.3
+Snare Drum Patches/AC SD Driver1 1.4 -1.5 0.8

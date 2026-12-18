@@ -1,0 +1,89 @@
+#pragma once
+
+#include <JuceHeader.h>
+#include "DrumVoice.h"
+
+//==============================================================================
+struct PitchSnapSettings
+{
+    std::atomic<int> key { 0 };          // 0 = C .. 11 = B
+    std::atomic<int> mode { 0 };         // 0 = Ionian .. 6 = Locrian
+    std::atomic<bool> oscEnabled { false };
+    std::atomic<bool> noiseEnabled { false };
+    std::atomic<int> oscDegrees { 0x7f };
+    std::atomic<int> noiseDegrees { 0x7f };
+};
+
+//==============================================================================
+// Per-instance tempo snapping for the four time sliders. BPM follows the host
+// playhead; 120 is the fallback when no tempo is reported (e.g. standalone).
+struct TimeSnapSettings
+{
+    enum Slot { oscAttack = 0, oscDecay, noiseAttack, noiseDecay, numSlots };
+
+    std::atomic<bool> enabled[numSlots] {};
+    std::atomic<double> bpm { 120.0 };
+};
+
+//==============================================================================
+class MinitonicAudioProcessor  : public juce::AudioProcessor
+{
+public:
+    //==============================================================================
+    MinitonicAudioProcessor();
+    ~MinitonicAudioProcessor() override;
+
+    //==============================================================================
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override;
+
+   #ifndef JucePlugin_PreferredChannelConfigurations
+    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+   #endif
+
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+
+    //==============================================================================
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override;
+
+    //==============================================================================
+    const juce::String getName() const override;
+
+    bool acceptsMidi() const override;
+    bool producesMidi() const override;
+    bool isMidiEffect() const override;
+    double getTailLengthSeconds() const override;
+
+    //==============================================================================
+    int getNumPrograms() override;
+    int getCurrentProgram() override;
+    void setCurrentProgram (int index) override;
+    const juce::String getProgramName (int index) override;
+    void changeProgramName (int index, const juce::String& newName) override;
+
+    //==============================================================================
+    void getStateInformation (juce::MemoryBlock& destData) override;
+    void setStateInformation (const void* data, int sizeInBytes) override;
+
+    PitchSnapSettings pitchSnap;
+    TimeSnapSettings timeSnap;
+    juce::AudioProcessorValueTreeState apvts;
+
+    void resnapParameters();
+
+    static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout (PitchSnapSettings&, TimeSnapSettings&);
+
+private:
+    //==============================================================================
+    DrumVoice voice;
+    juce::AudioBuffer<float> monoBuffer;
+
+    void pushParamsToVoice();
+
+    // shared logger, refcounted across plugin instances (hosts can create several)
+    static std::unique_ptr<juce::FileLogger> logger;
+    static int loggerRefCount;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MinitonicAudioProcessor)
+};

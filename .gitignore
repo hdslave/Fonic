@@ -1,0 +1,15 @@
+**/Builds/*/x64/
+**/Builds/*/Win32/
+**/Builds/*/build/
+*.user
+
+__pycache__/
+*.pyc
+tools/bench/out/
+tools/voice_bridge_build/
+clap/build/
+clap/build-unit/
+clap/build-diag/
+clap/*.zip
+clap/*.bmp
+nul

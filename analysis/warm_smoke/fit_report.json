@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "target_root": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions",
+  "reference_note": 60,
+  "reference_velocity": 127,
+  "snapping": "excluded/disabled",
+  "entries": [
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\Kick Electronic\\808\\wa-triaz-kick_elec-808-tight_studio_03.wav",
+      "relative_target": "Triaz Core 01\\Kick Electronic\\808\\wa-triaz-kick_elec-808-tight_studio_03.wav",
+      "preset": "analysis\\warm_smoke\\presets\\Kick Electronic\\808\\wa-triaz-kick_elec-808-tight_studio_03.vstpreset",
+      "target_preview": null,
+      "fit_preview": null,
+      "seed_preset": "analysis\\triaz_fit_best\\presets\\Kick Electronic\\808\\wa-triaz-kick_elec-808-tight_studio_03.vstpreset",
+      "seed_name": "wa-triaz-kick_elec-808-tight_studio_03",
+      "inherited_velocity": {
+        "velOsc": 0.229361,
+        "velNoise": 0.22273,
+        "velMod": 0.18352
+      },
+      "initial_loss": 2.5372653133071883,
+      "final_loss": 2.4912647187328276,
+      "improvement": 0.046000594574360676,
+      "parts": {
+        "mel_fast": 0.430240660905838,
+        "mel_mid": 0.4391622245311737,
+        "low_spectrum": 0.9679569602012634,
+        "envelope": 0.1615968644618988,
+        "transient": 0.35479500889778137,
+        "loudness": 0.11745326854422962,
+        "stereo": 0.006758302215694623,
+        "pan": 1.1575609701330869e-07,
+        "centroid": 0.1067935358601167,
+        "bands": 0.0024236657191067934,
+        "low_peak": 0.0,
+        "pitch": 0.06619765061091606
+      },
+      "evaluations": 162,
+      "stop": "{'maxiter': 4} | {'maxiter': 1}",
+      "params": {
+        "oscWave": 0.260424,
+        "oscFreq": 45.590199999999996,
+        "oscAttack": 1.6691600000000009,
+        "oscDecay": 3210.41,
+        "pitchModShape": 0.0,
+        "pitchModRate": 1452.9300000000003,
+        "pitchModAmt": 15.840199999999982,
+        "noiseFiltMode": 0.00541406,
+        "noiseFiltFreq": 54.09329999999999,
+        "noiseQ": 0.167218,
+        "noiseEnvShape": 1.0,
+        "noiseAttack": 18.44620000000001,
+        "noiseDecay": 474.995,
+        "noiseStereo": 0.0,
+        "mix": 0.197702,
+        "eqFreq": 20.365399999999998,
+        "eqGain": 13.446300000000008,
+        "distort": 0.181399,
+        "level": 10.0,
+        "pan": 0.011165525189635038,
+        "velOsc": 0.229361,
+        "velNoise": 0.22273,
+        "velMod": 0.18352
+      },
+      "seed_distance": 0.0,
+      "index": 0
+    }
+  ],
+  "elapsed_seconds": 8.551160097122192
+}

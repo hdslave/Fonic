@@ -1,0 +1,48 @@
+1/42 Bass Drum Patches/AC BD Back: peak -1.84 rms -1.03 bands -2.1,+0.0,+1.2,+0.5,+0.5,+0.5
+2/42 Bass Drum Patches/AC BD China: peak +0.13 rms +0.19 bands +0.3,-0.7,+1.6,+1.5,+0.7,+0.6
+3/42 Bass Drum Patches/AC BD Dito: peak +0.18 rms +0.33 bands -0.0,+1.0,-0.9,-1.5,-1.2,+0.8
+4/42 Bass Drum Patches/AC BD Dream: peak -0.47 rms -0.48 bands -0.0,+0.6,+1.7,+1.6,+0.6,+0.6
+5/42 Bass Drum Patches/AC BD Driver: peak -0.21 rms +0.12 bands -0.0,-0.0,-0.0,+0.0,-0.1,-0.6
+6/42 Bass Drum Patches/AC BD Raw: peak +0.19 rms +0.20 bands -0.0,+0.9,+0.4,-3.0,-1.6,+0.3
+7/42 Effect Patches/AC FX Back: peak +1.10 rms +0.09 bands +0.4,-0.3,+0.3,-0.0,+0.5,+0.9
+8/42 Effect Patches/AC FX China: peak +0.19 rms +0.17 bands -0.0,+0.8,-0.1,+0.4,-0.1,+0.5
+9/42 Effect Patches/AC FX Dito: peak +0.32 rms -0.07 bands -0.3,-0.3,+1.8,+1.8,+5.0,+6.4
+10/42 Effect Patches/AC FX Driver: peak +0.01 rms +0.10 bands +0.1,-0.0,+0.0,-0.0,-0.1,-0.8
+11/42 Effect Patches/AC FX Moody: peak +0.29 rms +0.28 bands +1.1,+0.4,+0.5,-0.0,-0.0,+0.3
+12/42 Effect Patches/AC FX Raw: peak -0.90 rms -0.24 bands -1.2,+2.8,-7.2,-2.9,-1.5,-0.2
+13/42 Hi-hats And Cymbal Patches/AC HH Back: peak +0.87 rms +0.06 bands -1.6,-0.4,-1.0,-0.7,-0.3,-0.2
+14/42 Hi-hats And Cymbal Patches/AC HH Dito: peak +1.85 rms +0.01 bands -2.4,+3.8,-0.0,-0.3,-0.7,+0.3
+15/42 Hi-hats And Cymbal Patches/AC HH Raw: peak +0.71 rms +0.94 bands -2.3,+5.0,-0.4,+0.0,-0.6,+0.2
+16/42 Hi-hats And Cymbal Patches/DS CH ZeBass: peak +3.05 rms +0.34 bands -1.0,-0.7,+3.6,+0.2,-0.8,+0.0
+17/42 Hi-hats And Cymbal Patches/DS OH Acid: peak +0.55 rms +0.20 bands +1.3,-1.8,+0.3,-2.5,-0.3,+0.0
+18/42 Hi-hats And Cymbal Patches/RD ChunkyHat: peak -0.96 rms -1.09 bands -1.7,+0.9,+0.3,-0.1,-0.1,+0.2
+19/42 Percussion Patches/AC Clap China: peak -1.68 rms -0.44 bands +5.5,+2.2,+0.8,-0.0,+1.0,+1.3
+20/42 Percussion Patches/AC Perc Dito: peak +3.62 rms +2.62 bands +1.5,-0.8,-0.0,+2.8,+2.4,+2.8
+21/42 Percussion Patches/AC Perc Moody: peak -1.70 rms -0.11 bands +2.2,-5.0,-0.5,-0.2,-0.0,+0.5
+22/42 Percussion Patches/AC Tom Moody: peak +2.21 rms +0.85 bands +0.0,+0.0,-0.1,+0.3,+0.3,+0.1
+23/42 Percussion Patches/DS Tom Blizzard: peak +0.13 rms +0.36 bands -0.0,+0.0,+0.4,+0.5,+0.8,+0.7
+24/42 Percussion Patches/JN MetalGuiro: peak -0.24 rms +0.87 bands +8.6,+8.3,+5.6,+2.3,-0.0,+0.6
+25/42 Pitched Patches/DS MadBass: peak +0.16 rms +0.24 bands -0.1,-0.1,+0.0,+0.2,+0.4,+0.6
+26/42 Pitched Patches/DS PeckerBass: peak +0.10 rms +0.24 bands -0.0,+0.0,+0.1,+0.3,+0.2,-0.5
+27/42 Pitched Patches/DS StompBass: peak +0.25 rms +0.26 bands -0.0,-0.0,+0.1,+0.1,+0.1,-0.3
+28/42 Pitched Patches/JN CoconutBass: peak +0.19 rms +0.27 bands -0.0,+0.1,+0.1,+0.1,-0.1,-0.6
+29/42 Pitched Patches/RD BBass: peak +0.20 rms +0.29 bands -0.4,-0.0,+0.1,+0.2,+0.5,+0.5
+30/42 Pitched Patches/RD DBass: peak -0.08 rms -0.06 bands +0.0,+0.0,-0.0,-0.0,-0.1,-0.6
+31/42 PO32 Factory Patches/PO32 10L (rimshot): peak -0.24 rms -0.07 bands -3.3,+0.4,-0.1,+0.0,+0.0,+0.0
+32/42 PO32 Factory Patches/PO32 10R (sd 3): peak -0.08 rms +0.21 bands -0.1,-0.0,+0.0,+0.1,+0.2,+0.2
+33/42 PO32 Factory Patches/PO32 11L (tamb): peak -1.09 rms -0.79 bands -3.1,-3.1,-1.5,-1.5,-3.0,+0.0
+34/42 PO32 Factory Patches/PO32 11R (crash): peak -1.26 rms -1.06 bands +1.0,+0.7,+0.8,+0.4,-0.2,+0.5
+35/42 PO32 Factory Patches/PO32 12L (clap short): peak +1.96 rms +0.93 bands +1.8,-1.0,-0.2,+0.2,-1.5,-1.1
+36/42 PO32 Factory Patches/PO32 12R (clap long): peak +0.20 rms -0.01 bands -9.3,-0.0,+0.0,+0.0,+0.0,-0.5
+37/42 Snare Drum Patches/AC SD Back: peak -2.33 rms -3.10 bands +4.8,-1.2,+2.5,+1.4,+0.7,+1.3
+38/42 Snare Drum Patches/AC SD China: peak -0.44 rms -1.07 bands +0.9,-1.3,-0.3,+0.2,-0.2,+0.4
+39/42 Snare Drum Patches/AC SD Danc3: peak +2.36 rms +0.03 bands -2.0,+0.7,-0.3,+0.6,+0.3,+0.4
+40/42 Snare Drum Patches/AC SD Dito: peak -1.57 rms +0.08 bands -0.3,-1.3,-0.1,+0.9,+0.1,-0.1
+41/42 Snare Drum Patches/AC SD Driver1: peak -3.76 rms -1.39 bands -4.1,+2.1,+0.1,-0.3,+0.0,+0.3
+42/42 Snare Drum Patches/AC SD Driver2: peak -0.46 rms +0.11 bands -1.8,-2.5,-0.0,+1.3,+0.1,+0.1
+
+summary mean absolute deltas
+peak 0.9558247165668732 rms 0.5093309868466582
+band mean signed [-0.19, 0.23, 0.23, 0.12, 0.04, 0.4]
+band mean abs [1.59, 1.22, 0.83, 0.74, 0.64, 0.65]
+worst peak/rms: [('AC SD Driver1', -3.76, -1.39), ('AC Perc Dito', 3.62, 2.62), ('AC SD Back', -2.33, -3.1), ('DS CH ZeBass', 3.05, 0.34), ('AC SD Danc3', 2.36, 0.03), ('AC Tom Moody', 2.21, 0.85), ('PO32 12L (clap short)', 1.96, 0.93), ('AC HH Dito', 1.85, 0.01)]

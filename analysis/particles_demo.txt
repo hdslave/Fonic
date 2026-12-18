@@ -1,0 +1,5 @@
+particles=0.0 decay=400ms
+particles=0.4 decay=250ms
+particles=0.7 decay=600ms
+particles=0.0 decay=400ms
+particles=0.5 decay=1200ms

@@ -1,0 +1,123 @@
+651:     float sample;
+652: 
+653:     /* osc_dcy is always > 0 (synth_decay_time returns >= SYNTH_DECAY_MIN_SECONDS). */
+654:     if (v->osc_env_in_attack && t < v->osc_atk) {
+655:       osc_env = v->osc_env_v;
+656:       v->osc_env_v *= v->osc_atk_coeff;
+657:     } else {
+658:       if (!v->osc_env_synced) {
+659:         v->osc_env_v = synth_exp_decay_env(t - v->osc_atk, v->osc_dcy);
+660:         v->osc_env_synced = 1;
+661:       }
+662:       osc_env = v->osc_env_v;
+663:       v->osc_env_v *= v->osc_dcy_coeff;
+664:     }
+665: 
+666:     if (v->mod_is_exp) {
+667:       mod_sig = v->mod_env_v;
+668:       v->mod_env_v *= v->mod_dcy_coeff;
+669:     } else if (v->mod_is_sine) {
+670:       float ms = v->mod_osc_s * v->mod_rot_c + v->mod_osc_c * v->mod_rot_s;
+671:       float mc = v->mod_osc_c * v->mod_rot_c - v->mod_osc_s * v->mod_rot_s;
+672:       mod_sig = v->mod_osc_s * v->mod_env_v;
+673:       /* The undamped rotor accumulates rounding error. Normalize every
+674:        * 256 absolute samples so modulation depth stays constant regardless
+675:        * of render chunk boundaries. This is the modem's unit-circle step. */
+676:       if (((v->samples_rendered + i) & 255u) == 255u) {
+677:         float gain = 1.5f - 0.5f * (ms * ms + mc * mc);
+678:         ms *= gain;
+679:         mc *= gain;
+680:       }
+681:       v->mod_osc_s = ms;
+682:       v->mod_osc_c = mc;
+683:       v->mod_env_v *= v->mod_dcy_coeff;
+684:     } else {
+685:       float noise_in = synth_randf(&v->rand_state) * 2.0f - 1.0f;
+686:       v->mod_state = v->mod_state * v->mod_one_minus_alpha + noise_in * v->mod_alpha_precomp;
+687:       mod_sig = v->mod_state;
+688:     }
+689: 
+690:     freq_mult = v->mod_pitch_active ? lut_exp2f(mod_sig * v->mod_pitch_scale) : 1.0f;
+691:     v->phase01 = synth_wrap_phase01(v->phase01 + v->osc_freq_step * freq_mult);
+692: 
+693:     if (v->wave_sel == 0) {
+694:       osc_sample = po32_lut_sinf_turns01(v->phase01);
+695:     } else if (v->wave_sel == 1) {
+696:       osc_sample = 2.0f * synth_fabsf(2.0f * v->phase01 - 1.0f) - 1.0f;
+697:     } else {
+698:       osc_sample = 2.0f * v->phase01 - 1.0f;
+699:     }
+700: 
+701:     osc_sample *= osc_env;
+702: 
+703:     /* n_dcy is always > 0 (synth_decay_time returns >= SYNTH_DECAY_MIN_SECONDS). */
+704:     if (v->nenv_is_ring) {
+705:       if (t < v->n_atk) {
+706:         noise_env = 1.0f;
+707:       } else {
+708:         float dt = t - v->n_atk;
+709:         float decay;
+710:         if (!v->nenv_synced) {
+711:           v->nenv_v = synth_exp_decay_env(dt, v->n_dcy);
+712:           v->nenv_synced = 1;
+713:         }
+714:         decay = v->nenv_v;
+715:         v->nenv_v *= v->nenv_dcy_coeff;
+716:         if (v->mod_env_period > 0.0f) {
+717:           float saw = synth_wrap_phase01(dt * v->inv_mod_env_period);
+718:           float tri = 1.0f - 2.0f * synth_fabsf(saw - 0.5f);
+719:           noise_env = lut_cosf(LUT_PI * tri) * decay * v->mod_env_amp_correction;
+720:         } else {
+721:           noise_env = decay;
+722:         }
+723:       }
+724:     } else if (v->nenv_is_linear) {
+725:       if (t < v->lin_atk)
+726:         noise_env = t * v->inv_lin_atk;
+727:       else if (t < v->lin_atk + v->lin_dcy)
+728:         noise_env = 1.0f - (t - v->lin_atk) * v->inv_lin_dcy;
+729:       else
+730:         noise_env = 0.0f;
+731:     } else {
+732:       if (v->nenv_in_attack && t < v->n_atk) {
+733:         noise_env = v->nenv_v;
+734:         v->nenv_v *= v->nenv_atk_coeff;
+735:       } else {
+736:         if (!v->nenv_synced) {
+737:           v->nenv_v = synth_exp_decay_env(t - v->n_atk, v->n_dcy);
+738:           v->nenv_synced = 1;
+739:         }
+740:         noise_env = v->nenv_v;
+741:         v->nenv_v *= v->nenv_dcy_coeff;
+742:       }
+743:     }
+744: 
+745:     noise_raw = synth_randf(&v->rand_state) * 2.0f - 1.0f;
+746:     noise_sample = synth_biquad_process(&nf, noise_raw) * noise_env;
+747: 
+748:     sample = osc_sample * v->osc_gain_mix * v->osc_vel_g +
+749:              noise_sample * v->noise_gain_mix * v->noise_vel_g;
+750: 
+751:     if (v->dist_amt > SYNTH_DISTORT_MIN_AMOUNT) {
+752:       sample = synth_distort(sample, v->dist_amt);
+753:     }
+754: 
+755:     if (v->use_eq) {
+756:       sample = synth_biquad_process(&ef, sample);
+757:     }
+758: 
+759:     sample *= v->level;
+760:     if (sample > 1.0f)
+761:       sample = 1.0f;
+762:     if (sample < -1.0f)
+763:       sample = -1.0f;
+764:     out[i] = sample;
+765:   }
+766: 
+767:   /* Persist filter state back */
+768:   synth_biquad_to_flat(&nf, v->noise_filt);
+769:   synth_biquad_to_flat(&ef, v->eq_filt);
+770: 
+771:   v->samples_rendered += n;
+772:   return PO32_OK;
+773: }

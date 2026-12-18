@@ -1,0 +1,16 @@
+patch variant d20-40 d40-80 d80-160 rmsD
+SC BD March full 1.62 -0.81 -2.53 -1.57
+SC BD March osc -0.1 -0.25 -0.38 -0.29
+SC BD March noise 1.73 -2.6 -3.17 -1.82
+SC BD March nodist 4.16 -0.86 -2.43 -1.57
+SC BD March eq0 1.62 -0.81 -2.53 -1.57
+RD HKick1 full -0.03 -1.05 -0.99 -0.96
+RD HKick1 osc 0.16 0.26 0.17 0.25
+RD HKick1 noise -1.07 -2.06 -0.32 -1.65
+RD HKick1 nodist 3.6 1.05 -0.36 0.47
+RD HKick1 eq0 -0.09 -1.94 -0.81 -0.66
+SC BD Turbine full 0.88 -0.77 -1.5 -1.46
+SC BD Turbine osc 0.16 0.24 0.14 0.23
+SC BD Turbine noise 0.87 -2.06 -2.91 -2.0
+SC BD Turbine nodist 0.92 2.11 -0.45 0.43
+SC BD Turbine eq0 0.87 -0.66 -1.51 -1.31

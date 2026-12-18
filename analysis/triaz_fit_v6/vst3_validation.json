@@ -1,0 +1,225 @@
+{
+  "report": "<USER_HOME>\\Documents\\CODING\\Minitonic\\analysis\\triaz_fit_v6\\fit_report.json",
+  "count": 24,
+  "ok_count": 23,
+  "mean_render_correlation": 0.8379009931447685,
+  "max_render_diff": 1.4411821365356445,
+  "entries": [
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\Blocks & Bells\\Cowbell\\wa-triaz-blocks_bells-cowbell-bell_delicious_03.wav",
+      "preset": "<USER_HOME>\\Documents\\CODING\\Minitonic\\analysis\\triaz_fit_v6\\presets\\Blocks & Bells\\Cowbell\\wa-triaz-blocks_bells-cowbell-bell_delicious_03.vstpreset",
+      "ok": true,
+      "param_mismatches": [],
+      "render_correlation": 0.2926000457644686,
+      "render_max_diff": 0.7229925990104675,
+      "random_mode_loss_delta": 0.013534643148696013
+    },
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\Claps\\Acoustic\\wa-triaz-claps-acoustic-industrial_clap.wav",
+      "preset": "<USER_HOME>\\Documents\\CODING\\Minitonic\\analysis\\triaz_fit_v6\\presets\\Claps\\Acoustic\\wa-triaz-claps-acoustic-industrial_clap.vstpreset",
+      "ok": true,
+      "param_mismatches": [],
+      "render_correlation": 0.7345736226030872,
+      "render_max_diff": 0.5919240713119507,
+      "random_mode_loss_delta": 0.12859589427895024
+    },
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\Crash\\Room\\wa-triaz-crash-room-chamber_crash.wav",
+      "preset": "<USER_HOME>\\Documents\\CODING\\Minitonic\\analysis\\triaz_fit_v6\\presets\\Crash\\Room\\wa-triaz-crash-room-chamber_crash.vstpreset",
+      "ok": true,
+      "param_mismatches": [],
+      "render_correlation": 0.02954966067236657,
+      "render_max_diff": 1.3845829963684082,
+      "random_mode_loss_delta": 0.08081994338736909
+    },
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\FX\\Electronic\\wa-triaz-fx-electronic-hard_bone.wav",
+      "preset": "<USER_HOME>\\Documents\\CODING\\Minitonic\\analysis\\triaz_fit_v6\\presets\\FX\\Electronic\\wa-triaz-fx-electronic-hard_bone.vstpreset",
+      "ok": true,
+      "param_mismatches": [],
+      "render_correlation": 0.999936204804114,
+      "render_max_diff": 0.03294086456298828,
+      "random_mode_loss_delta": -0.001335806339797685
+    },
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\Foley\\Metallic\\wa-triaz-foley-metallic-ping_pong_05.wav",
+      "preset": "<USER_HOME>\\Documents\\CODING\\Minitonic\\analysis\\triaz_fit_v6\\presets\\Foley\\Metallic\\wa-triaz-foley-metallic-ping_pong_05.vstpreset",
+      "ok": true,
+      "param_mismatches": [],
+      "render_correlation": 0.9999999107491493,
+      "render_max_diff": 8.088350296020508e-05,
+      "random_mode_loss_delta": 0.0
+    },
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\Hand Drum\\Bongo\\wa-triaz-hand_drum-bongo-wide_02.wav",
+      "preset": "<USER_HOME>\\Documents\\CODING\\Minitonic\\analysis\\triaz_fit_v6\\presets\\Hand Drum\\Bongo\\wa-triaz-hand_drum-bongo-wide_02.vstpreset",
+      "ok": true,
+      "param_mismatches": [],
+      "render_correlation": 1.0,
+      "render_max_diff": 0.0002644658088684082,
+      "random_mode_loss_delta": 0.0
+    },
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\Hihat Closed\\Lofi\\wa-triaz-hihat_closed-lofi-trappity.wav",
+      "preset": "<USER_HOME>\\Documents\\CODING\\Minitonic\\analysis\\triaz_fit_v6\\presets\\Hihat Closed\\Lofi\\wa-triaz-hihat_closed-lofi-trappity.vstpreset",
+      "ok": true,
+      "param_mismatches": [],
+      "render_correlation": 1.0,
+      "render_max_diff": 2.682209014892578e-06,
+      "random_mode_loss_delta": 0.0
+    },
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\Hihat Open\\Room\\wa-triaz-hihat_open-room-amp_hat_03.wav",
+      "preset": "<USER_HOME>\\Documents\\CODING\\Minitonic\\analysis\\triaz_fit_v6\\presets\\Hihat Open\\Room\\wa-triaz-hihat_open-room-amp_hat_03.vstpreset",
+      "ok": true,
+      "param_mismatches": [],
+      "render_correlation": 0.8669056326712208,
+      "render_max_diff": 0.3560217320919037,
+      "random_mode_loss_delta": 0.05947171440614518
+    },
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\Kick Acoustic\\Resampled\\wa-triaz-crash-resampled-cadmium_strike.wav",
+      "preset": "<USER_HOME>\\Documents\\CODING\\Minitonic\\analysis\\triaz_fit_v6\\presets\\Kick Acoustic\\Resampled\\wa-triaz-crash-resampled-cadmium_strike.vstpreset",
+      "ok": true,
+      "param_mismatches": [],
+      "render_correlation": 0.9999987487521735,
+      "render_max_diff": 0.001111388672143221,
+      "random_mode_loss_delta": 0.0
+    },
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\Kick Electronic\\808\\wa-triaz-kick_elec-808-tight_studio_03.wav",
+      "preset": "<USER_HOME>\\Documents\\CODING\\Minitonic\\analysis\\triaz_fit_v6\\presets\\Kick Electronic\\808\\wa-triaz-kick_elec-808-tight_studio_03.vstpreset",
+      "ok": true,
+      "param_mismatches": [],
+      "render_correlation": 0.9999970726252404,
+      "render_max_diff": 0.002880662679672241,
+      "random_mode_loss_delta": 0.0
+    },
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\Layer\\Creative\\wa-triaz-layer-creative-modular_click_01.wav",
+      "preset": "<USER_HOME>\\Documents\\CODING\\Minitonic\\analysis\\triaz_fit_v6\\presets\\Layer\\Creative\\wa-triaz-layer-creative-modular_click_01.vstpreset",
+      "ok": true,
+      "param_mismatches": [],
+      "render_correlation": 0.017085398808099988,
+      "render_max_diff": 0.7773763537406921,
+      "random_mode_loss_delta": -0.09728219116355508
+    },
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\Perc Acoustic\\Deep\\wa-triaz-perc_ac-deep-marching_blast.wav",
+      "preset": "<USER_HOME>\\Documents\\CODING\\Minitonic\\analysis\\triaz_fit_v6\\presets\\Perc Acoustic\\Deep\\wa-triaz-perc_ac-deep-marching_blast.vstpreset",
+      "ok": true,
+      "param_mismatches": [],
+      "render_correlation": 0.9999369652967378,
+      "render_max_diff": 0.010984782129526138,
+      "random_mode_loss_delta": 0.0
+    },
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\Perc Electronic\\Glitch\\wa-triaz-perc_elec-glitch-stop_tape.wav",
+      "preset": "<USER_HOME>\\Documents\\CODING\\Minitonic\\analysis\\triaz_fit_v6\\presets\\Perc Electronic\\Glitch\\wa-triaz-perc_elec-glitch-stop_tape.vstpreset",
+      "ok": true,
+      "param_mismatches": [],
+      "render_correlation": 0.9999999120581394,
+      "render_max_diff": 1.4912337064743042e-05,
+      "random_mode_loss_delta": 0.0
+    },
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\Ride\\Acoustic\\wa-triaz-ride-acoustic-crisp_ding.wav",
+      "preset": "<USER_HOME>\\Documents\\CODING\\Minitonic\\analysis\\triaz_fit_v6\\presets\\Ride\\Acoustic\\wa-triaz-ride-acoustic-crisp_ding.vstpreset",
+      "ok": true,
+      "param_mismatches": [],
+      "render_correlation": 0.9999971360745227,
+      "render_max_diff": 0.00244525377638638,
+      "random_mode_loss_delta": 0.0
+    },
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\Rimshot\\Room\\wa-triaz-rimshot-room-live_pop.wav",
+      "preset": "<USER_HOME>\\Documents\\CODING\\Minitonic\\analysis\\triaz_fit_v6\\presets\\Rimshot\\Room\\wa-triaz-rimshot-room-live_pop.vstpreset",
+      "ok": true,
+      "param_mismatches": [],
+      "render_correlation": 0.6238101457222296,
+      "render_max_diff": 0.7763422727584839,
+      "random_mode_loss_delta": 0.01231073219357981
+    },
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\Shakers\\Organic\\wa-triaz-shakers-organic-crumple_01.wav",
+      "preset": "<USER_HOME>\\Documents\\CODING\\Minitonic\\analysis\\triaz_fit_v6\\presets\\Shakers\\Organic\\wa-triaz-shakers-organic-crumple_01.vstpreset",
+      "ok": true,
+      "param_mismatches": [],
+      "render_correlation": 1.0,
+      "render_max_diff": 1.7141923308372498e-05,
+      "random_mode_loss_delta": 0.0
+    },
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\Snare Acoustic\\Bright\\wa-triaz-snare_ac-bright-grit_punch.wav",
+      "preset": "<USER_HOME>\\Documents\\CODING\\Minitonic\\analysis\\triaz_fit_v6\\presets\\Snare Acoustic\\Bright\\wa-triaz-snare_ac-bright-grit_punch.vstpreset",
+      "ok": true,
+      "param_mismatches": [],
+      "render_correlation": 0.5686718409794348,
+      "render_max_diff": 1.4411821365356445,
+      "random_mode_loss_delta": 0.040658698746288024
+    },
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\Snare Electronic\\Dirty\\wa-triaz-snare_elec-dirty-808_deep.wav",
+      "preset": "<USER_HOME>\\Documents\\CODING\\Minitonic\\analysis\\triaz_fit_v6\\presets\\Snare Electronic\\Dirty\\wa-triaz-snare_elec-dirty-808_deep.vstpreset",
+      "ok": true,
+      "param_mismatches": [],
+      "render_correlation": 1.0000000728065286,
+      "render_max_diff": 0.00010097026824951172,
+      "random_mode_loss_delta": 0.0
+    },
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\Tom\\Punchy\\wa-triaz-tom-punchy-the_tone.wav",
+      "preset": "<USER_HOME>\\Documents\\CODING\\Minitonic\\analysis\\triaz_fit_v6\\presets\\Tom\\Punchy\\wa-triaz-tom-punchy-the_tone.vstpreset",
+      "ok": true,
+      "param_mismatches": [],
+      "render_correlation": 0.999999924323341,
+      "render_max_diff": 0.00034158676862716675,
+      "random_mode_loss_delta": 0.0
+    },
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\Blocks & Bells\\Blocks\\wa-triaz-blocks_bells-blocks-cinema_rise_02.wav",
+      "preset": "<USER_HOME>\\Documents\\CODING\\Minitonic\\analysis\\triaz_fit_v6\\presets\\Blocks & Bells\\Blocks\\wa-triaz-blocks_bells-blocks-cinema_rise_02.vstpreset",
+      "ok": true,
+      "param_mismatches": [],
+      "render_correlation": 0.9999997903656087,
+      "render_max_diff": 0.0010624229907989502,
+      "random_mode_loss_delta": 0.0
+    },
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\Claps\\Deep\\wa-triaz-claps-deep-modular_snap.wav",
+      "preset": "<USER_HOME>\\Documents\\CODING\\Minitonic\\analysis\\triaz_fit_v6\\presets\\Claps\\Deep\\wa-triaz-claps-deep-modular_snap.vstpreset",
+      "ok": false,
+      "param_mismatches": [],
+      "render_correlation": 0.9765617655473615,
+      "render_max_diff": 0.09157077223062515,
+      "random_mode_loss_delta": 0.1660724258772488
+    },
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\Crash\\Acoustic\\wa-triaz-crash-acoustic-brill_tone.wav",
+      "preset": "<USER_HOME>\\Documents\\CODING\\Minitonic\\analysis\\triaz_fit_v6\\presets\\Crash\\Acoustic\\wa-triaz-crash-acoustic-brill_tone.vstpreset",
+      "ok": true,
+      "param_mismatches": [],
+      "render_correlation": 1.0,
+      "render_max_diff": 3.1031668186187744e-06,
+      "random_mode_loss_delta": 0.0
+    },
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\FX\\Synthetic\\wa-triaz-fx-synthetic-digital_insight.wav",
+      "preset": "<USER_HOME>\\Documents\\CODING\\Minitonic\\analysis\\triaz_fit_v6\\presets\\FX\\Synthetic\\wa-triaz-fx-synthetic-digital_insight.vstpreset",
+      "ok": true,
+      "param_mismatches": [],
+      "render_correlation": 1.0000000918194811,
+      "render_max_diff": 1.7374753952026367e-05,
+      "random_mode_loss_delta": 0.0
+    },
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\Foley\\Deep\\wa-triaz-foley-deep-drop_rattle.wav",
+      "preset": "<USER_HOME>\\Documents\\CODING\\Minitonic\\analysis\\triaz_fit_v6\\presets\\Foley\\Deep\\wa-triaz-foley-deep-drop_rattle.vstpreset",
+      "ok": true,
+      "param_mismatches": [],
+      "render_correlation": 0.9999998930311391,
+      "render_max_diff": 0.0008606910705566406,
+      "random_mode_loss_delta": -0.00022810563931585648
+    }
+  ]
+}

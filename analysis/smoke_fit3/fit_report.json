@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "target_root": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions",
+  "reference_note": 60,
+  "reference_velocity": 127,
+  "snapping": "excluded/disabled",
+  "entries": [
+    {
+      "target": "<USER_HOME>\\Documents\\Triaz\\Triaz Expansions\\Triaz Core 01\\Blocks & Bells\\Cowbell\\wa-triaz-blocks_bells-cowbell-bell_delicious_03.wav",
+      "relative_target": "Triaz Core 01\\Blocks & Bells\\Cowbell\\wa-triaz-blocks_bells-cowbell-bell_delicious_03.wav",
+      "preset": "analysis\\smoke_fit3\\presets\\Blocks & Bells\\Cowbell\\wa-triaz-blocks_bells-cowbell-bell_delicious_03.vstpreset",
+      "target_preview": null,
+      "fit_preview": null,
+      "seed_preset": "Presets\\Pitched Patches\\SC Keys Harsh.vstpreset",
+      "seed_name": "SC Keys Harsh",
+      "inherited_velocity": {
+        "velOsc": 0.526758,
+        "velNoise": 0.746667,
+        "velMod": 1.70636
+      },
+      "initial_loss": 6.0264851553482846,
+      "final_loss": 5.59739335258507,
+      "improvement": 0.4290918027632147,
+      "parts": {
+        "mel_fast": 1.4252701997756958,
+        "mel_mid": 1.4654817581176758,
+        "low_spectrum": 1.6972512006759644,
+        "envelope": 0.05537700653076172,
+        "transient": 0.08487565070390701,
+        "loudness": 0.11493547368955663,
+        "stereo": 0.3464456335167734,
+        "centroid": 0.3090291331986727,
+        "bands": 0.6332268714904785,
+        "low_peak": 0.0,
+        "pitch": 0.1290238589153914
+      },
+      "evaluations": 480,
+      "stop": "{'maxiter': 6} | {'maxiter': 36}",
+      "params": {
+        "oscWave": 0.0007390729895833209,
+        "oscFreq": 872.5352485995243,
+        "oscAttack": 0.01604541753652257,
+        "oscDecay": 134.4023058439777,
+        "pitchModShape": 2.0,
+        "pitchModRate": 1.2988223844880596e-06,
+        "pitchModAmt": 2.3309556100430484,
+        "noiseFiltMode": 1.5296473051775723,
+        "noiseFiltFreq": 655.3916975011848,
+        "noiseQ": 17.98766034191566,
+        "noiseEnvShape": 0.0,
+        "noiseAttack": 6.726454459674116,
+        "noiseDecay": 178.07021293210425,
+        "noiseStereo": 1.0,
+        "mix": 0.07509920751584126,
+        "eqFreq": 23.074763030446487,
+        "eqGain": 9.6224529285142,
+        "distort": 0.1684618775719119,
+        "level": 10.0,
+        "pan": 0.3371790931695311,
+        "velOsc": 0.526758,
+        "velNoise": 0.746667,
+        "velMod": 1.70636
+      },
+      "seed_distance": 1.9675923166335414,
+      "index": 0
+    }
+  ],
+  "elapsed_seconds": 4.52055811882019
+}

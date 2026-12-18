@@ -1,0 +1,150 @@
+501:     synth_biquad_design_hp(&nf, nf_freq, nf_q, sr);
+502:   synth_biquad_to_flat(&nf, v->noise_filt);
+503: 
+504:   v->use_eq = (synth_fabsf(eq_db) > SYNTH_EQ_ENABLE_THRESH_DB);
+505:   if (v->use_eq) {
+506:     synth_biquad_design_peak(&ef, eq_freq_hz, eq_db, sr);
+507:     synth_biquad_to_flat(&ef, v->eq_filt);
+508:   }
+509: 
+510:   mod_rate_hz = po32_param_mod_hz(mod_rate, mod_mode < SYNTH_TWO_THIRDS);
+511: 
+512:   v->mod_alpha_precomp = 1.0f - lut_expf(-LUT_TWO_PI * mod_rate_hz / sr);
+513:   v->mod_alpha_precomp = synth_clamp(v->mod_alpha_precomp, 0.0f, 1.0f);
+514:   v->mod_one_minus_alpha = 1.0f - v->mod_alpha_precomp;
+515: 
+516:   v->wave_sel = (params->OscWave < SYNTH_ONE_THIRD)    ? 0
+517:                 : (params->OscWave < SYNTH_TWO_THIRDS) ? 1
+518:                                                        : 2;
+519:   v->mod_is_exp = (mod_mode < SYNTH_ONE_THIRD);
+520:   v->mod_is_sine = (!v->mod_is_exp && mod_mode < SYNTH_TWO_THIRDS);
+521:   v->nenv_is_ring = (params->NEnvMod > SYNTH_TWO_THIRDS);
+522:   v->nenv_is_linear = (!v->nenv_is_ring && params->NEnvMod > SYNTH_ONE_THIRD);
+523: 
+524:   v->osc_freq_step = osc_freq * inv_sr;
+525:   v->mod_pitch_scale = mod_sm * (1.0f / SYNTH_SEMITONES_PER_OCTAVE);
+526:   v->mod_pitch_active = (v->mod_pitch_scale != 0.0f);
+527: 
+528:   /* Oscillator amplitude envelope recursion.
+529:    * attack(t) = FLOOR * SPAN^(t/atk), decay(t) = FLOOR^(t/dcy), so each
+530:    * advances by a constant per-sample ratio. */
+531:   v->osc_env_in_attack = (v->osc_atk > 0.0f);
+532:   v->osc_atk_coeff = v->osc_env_in_attack ? lut_powf(SYNTH_ENV_SPAN, inv_sr / v->osc_atk) : 1.0f;
+533:   v->osc_dcy_coeff = lut_powf(SYNTH_ENV_FLOOR_GAIN, inv_sr / v->osc_dcy);
+534: 
+535:   /* Noise envelope: exp mode shares the same recursion; ring mode reuses
+536:    * the decay recursion for its decay factor. */
+537:   v->nenv_in_attack = (v->n_atk > 0.0f);
+538:   v->nenv_atk_coeff = v->nenv_in_attack ? lut_powf(SYNTH_ENV_SPAN, inv_sr / v->n_atk) : 1.0f;
+539:   v->nenv_dcy_coeff = lut_powf(SYNTH_ENV_FLOOR_GAIN, inv_sr / v->n_dcy);
+540: 
+541:   /* Linear noise envelope: reciprocals hoisted out of the loop. The
+542:    * attack branch is only reachable when lin_atk > 0 (t >= 0); lin_dcy
+543:    * is always > 0 (n_dcy >= SYNTH_DECAY_MIN_SECONDS). */
+544:   v->lin_atk = v->n_atk * SYNTH_TWO_THIRDS;
+545:   v->lin_dcy = v->n_dcy * SYNTH_TWO_THIRDS;
+546:   v->inv_lin_atk = (v->lin_atk > 0.0f) ? (1.0f / v->lin_atk) : 0.0f;
+547:   v->inv_lin_dcy = 1.0f / v->lin_dcy;
+548: 
+549:   /* Pitch-mod source: exponential decay is a geometric recursion; the
+550:    * sine LFO is a recursive complex rotation (same scheme as the DPSK
+551:    * modulator oscillator). Only the decaying source has a decay envelope;
+552:    * rate zero freezes each source at its trigger value. */
+553:   v->mod_dcy_coeff = v->mod_is_exp ? po32_param_mod_decay_coefficient(mod_rate, inv_sr) : 1.0f;
+554:   po32_lut_rot_step(LUT_TWO_PI * mod_rate_hz * inv_sr, &v->mod_rot_s, &v->mod_rot_c);
+555: 
+556:   v->mod_env_amp_correction = 1.0f;
+557:   if (v->nenv_is_ring) {
+558:     float dcy_param = params->NEnvDcy;
+559:     if (dcy_param > SYNTH_LEVEL_MIN_PARAM) {
+560:       v->mod_env_period = (dcy_param / sr) * lut_powf(SYNTH_FILTER_Q_MAX, dcy_param);
+561:       if (v->mod_env_period < SYNTH_MOD_ENV_PERIOD_THRESH_S) {
+562:         v->mod_env_period *= SYNTH_MOD_ENV_PERIOD_SCALE_FAST;
+563:         v->mod_env_amp_correction = lut_sqrtf(SYNTH_MOD_ENV_FAST_GAIN_NUM / v->mod_env_period);
+564:       } else {
+565:         v->mod_env_period *= SYNTH_MOD_ENV_PERIOD_SCALE_SLOW;
+566:       }
+567:     }
+568:   }
+569: 
+570:   /* Must come after mod_env_period is computed above. */
+571:   v->inv_mod_env_period = (v->mod_env_period > 0.0f) ? (1.0f / v->mod_env_period) : 0.0f;
+572: 
+573:   po32_synth_voice_reset(v);
+574: }
+575: 
+576: void po32_synth_voice_reset(po32_synth_voice_t *v) {
+577:   if (v == NULL)
+578:     return;
+579: 
+580:   v->samples_rendered = 0u;
+581:   v->phase01 = 0.0f;
+582:   v->mod_state = 0.0f;
+583:   v->rand_state = 123456789u;
+584: 
+585:   /* Envelope and LFO recursions restart from their t = 0 seeds. */
+586:   v->osc_env_v = SYNTH_ENV_FLOOR_GAIN;
+587:   v->osc_env_synced = 0;
+588:   v->nenv_v = SYNTH_ENV_FLOOR_GAIN;
+589:   v->nenv_synced = 0;
+590:   v->mod_env_v = 1.0f;
+591:   v->mod_osc_s = 1.0f;
+592:   v->mod_osc_c = 0.0f;
+593:   if (!v->mod_is_exp && !v->mod_is_sine)
+594:     v->mod_state = synth_randf(&v->rand_state) * 2.0f - 1.0f;
+595: 
+596:   /* Reset filter z1/z2 (indices 5, 6) */
+597:   v->noise_filt[5] = 0.0f;
+598:   v->noise_filt[6] = 0.0f;
+599:   v->eq_filt[5] = 0.0f;
+600:   v->eq_filt[6] = 0.0f;
+601: }
+602: 
+603: size_t po32_synth_voice_samples_remaining(const po32_synth_voice_t *v) {
+604:   if (v == NULL || v->samples_rendered >= v->total_samples)
+605:     return 0u;
+606:   return v->total_samples - v->samples_rendered;
+607: }
+608: 
+609: int po32_synth_voice_done(const po32_synth_voice_t *v) {
+610:   return v == NULL || v->samples_rendered >= v->total_samples;
+611: }
+612: 
+613: /* ── Main render loop ───────────────────────────────────────────
+614:  *
+615:  * Envelopes normally advance by one multiply. Pitch modulation uses a
+616:  * per-sample exp2 lookup while active; envelope transitions also evaluate
+617:  * exp2. Distortion and envelope transitions can perform divisions and
+618:  * other math-helper work.
+619:  *
+620:  * Persistent envelope and LFO state lives in the voice, so splitting a
+621:  * render across calls emits exactly the samples a single call would.
+622:  * po32_synth_render() is that single call.
+623:  */
+624: po32_status_t po32_synth_voice_render_f32(po32_synth_voice_t *v, float *out, size_t out_capacity,
+625:                                           size_t *out_len) {
+626:   size_t n, i;
+627:   float inv_sr;
+628:   synth_biquad_t nf, ef;
+629: 
+630:   if (v == NULL || out == NULL || out_len == NULL)
+631:     return PO32_ERR_INVALID_ARG;
+632: 
+633:   inv_sr = v->inv_sr;
+634:   n = v->total_samples - v->samples_rendered;
+635:   if (n > out_capacity)
+636:     n = out_capacity;
+637:   *out_len = n;
+638:   if (n == 0u)
+639:     return PO32_OK;
+640: 
+641:   /* Loaded unconditionally: seven floats once per call, and it keeps ef
+642:      provably initialized for the guarded use inside the loop. */
+643:   synth_biquad_from_flat(v->noise_filt, &nf);
+644:   synth_biquad_from_flat(v->eq_filt, &ef);
+645: 
+646:   for (i = 0; i < n; ++i) {
+647:     float t = (float)(v->samples_rendered + i) * inv_sr;
+648:     float osc_env, noise_env;
+649:     float mod_sig, freq_mult;
+650:     float osc_sample, noise_raw, noise_sample;

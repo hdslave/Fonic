@@ -1,0 +1,82 @@
+mode f q | fit b0 b1 b2 a1 a2 | zeros | polefreq/q | fiterrdb
+LP 60.3 3.09 coef [0.00554318, -0.01052813, 0.00561806, -1.99698511, 0.99705897] zeros [(0.94965+0.33418j), (0.94965-0.33418j)] pfq 59.476 2.399 errdb 0.159 phdeg 0.56
+ rbjcoef [1.845e-05, 3.69e-05, 1.845e-05, -1.99714983, 0.99722354] rbjzeros [-1.0, -1.0] rbjpoles [(0.99857+0.00847j), (0.99857-0.00847j)]
+  ratio@ 21.5 18.55 db phase 0.1
+  ratio@ 37.7 18.76 db phase 0.1
+  ratio@ 59.2 17.47 db phase 0.4
+  ratio@ 80.7 18.88 db phase 1.6
+  ratio@ 102.3 18.82 db phase 0.4
+  ratio@ 161.5 18.67 db phase 0.4
+  ratio@ 301.5 18.62 db phase 0.4
+LP 86.4 1.75 coef [0.00510245, -0.00873306, 0.00506196, -1.9927568, 0.99290812] zeros [(0.85577+0.50963j), (0.85577-0.50963j)] pfq 82.808 1.821 errdb 0.06 phdeg 0.45
+ rbjcoef [3.788e-05, 7.577e-05, 3.788e-05, -1.99283959, 0.99299059] rbjzeros [-1.0, -1.0] rbjpoles [(0.99642+0.01176j), (0.99642-0.01176j)]
+  ratio@ 21.5 19.45 db phase 0.2
+  ratio@ 37.7 19.51 db phase 0.2
+  ratio@ 59.2 19.34 db phase -0.7
+  ratio@ 80.7 19.29 db phase 0.5
+  ratio@ 102.3 19.63 db phase 1.8
+  ratio@ 161.5 19.56 db phase 0.5
+  ratio@ 301.5 19.52 db phase 0.4
+LP 100 10 coef [0.01255753, -0.02445919, 0.01266258, -1.9981457, 0.99834907] zeros [(0.97389+0.24477j), (0.97389-0.24477j)] pfq 99.967 4.152 errdb 0.217 phdeg 1.93
+ rbjcoef [5.075e-05, 0.0001015, 5.075e-05, -1.99837346, 0.9985763] rbjzeros [-1.0, -1.0] rbjpoles [(0.99919+0.01422j), (0.99919-0.01422j)]
+  ratio@ 21.5 11.28 db phase 0.1
+  ratio@ 37.7 11.3 db phase 0.3
+  ratio@ 59.2 11.32 db phase -0.6
+  ratio@ 80.7 11.49 db phase -0.6
+  ratio@ 102.3 10.18 db phase 15.0
+  ratio@ 161.5 11.43 db phase 0.5
+  ratio@ 301.5 11.35 db phase 0.4
+BP 60.3 3.09 coef [0.04396534, -0.01503757, -0.02891836, -1.9970225, 0.99709663] zeros [0.99987, -0.65784] pfq 59.607 2.417 errdb 0.141 phdeg 0.6
+ rbjcoef [0.00139016, 0.0, -0.00139016, -1.99714983, 0.99722354] rbjzeros [-1.0, 1.0] rbjpoles [(0.99857+0.00847j), (0.99857-0.00847j)]
+  ratio@ 21.5 28.19 db phase -0.0
+  ratio@ 37.7 28.64 db phase 0.5
+  ratio@ 59.2 27.26 db phase -0.9
+  ratio@ 80.7 28.58 db phase 1.5
+  ratio@ 102.3 28.53 db phase 0.4
+  ratio@ 161.5 28.42 db phase 0.3
+  ratio@ 301.5 28.4 db phase 0.3
+BP 86.4 1.75 coef [0.06942736, -0.02310167, -0.04632162, -1.99279277, 0.99294415] zeros [0.99996, -0.66722] pfq 82.866 1.826 errdb 0.064 phdeg 0.38
+ rbjcoef [0.00351703, 0.0, -0.00351703, -1.99283959, 0.99299059] rbjzeros [-1.0, 1.0] rbjpoles [(0.99642+0.01176j), (0.99642-0.01176j)]
+  ratio@ 21.5 24.12 db phase 0.1
+  ratio@ 37.7 24.4 db phase 0.7
+  ratio@ 59.2 24.22 db phase -1.4
+  ratio@ 80.7 24.14 db phase 0.1
+  ratio@ 102.3 24.41 db phase 1.7
+  ratio@ 161.5 24.38 db phase 0.5
+  ratio@ 301.5 24.35 db phase 0.4
+BP 100 10 coef [0.02989583, -0.00750674, -0.02238346, -1.99818464, 0.99838794] zeros [0.99989, -0.7488] pfq 99.956 4.202 errdb 0.196 phdeg 1.63
+ rbjcoef [0.00071236, 0.0, -0.00071236, -1.99837346, 0.9985763] rbjzeros [-1.0, 1.0] rbjpoles [(0.99919+0.01422j), (0.99919-0.01422j)]
+  ratio@ 21.5 31.07 db phase 0.2
+  ratio@ 37.7 31.3 db phase 1.0
+  ratio@ 59.2 31.36 db phase -1.2
+  ratio@ 80.7 31.55 db phase -0.7
+  ratio@ 102.3 30.08 db phase 14.3
+  ratio@ 161.5 31.39 db phase 0.4
+  ratio@ 301.5 31.32 db phase 0.4
+HP 60.3 3.09 coef [0.95027211, -1.90091327, 0.95064044, -1.99721784, 0.99729019] zeros [1.00109, 0.9993] pfq 58.978 2.489 errdb 0.245 phdeg 1.62
+ rbjcoef [0.99998155, -1.9999631, 0.99998155, -1.99714983, 0.99722354] rbjzeros [1.0, 1.0] rbjpoles [(0.99857+0.00847j), (0.99857-0.00847j)]
+  ratio@ 21.5 -0.56 db phase -0.3
+  ratio@ 37.7 -0.01 db phase 1.1
+  ratio@ 59.2 -1.53 db phase -2.2
+  ratio@ 80.7 -0.32 db phase 1.3
+  ratio@ 102.3 -0.36 db phase 0.4
+  ratio@ 161.5 -0.43 db phase 0.2
+  ratio@ 301.5 -0.44 db phase 0.3
+HP 86.4 1.75 coef [0.95091985, -1.90229509, 0.95137473, -1.99298113, 0.99312874] zeros [1.00101, 0.99947] pfq 81.924 1.84 errdb 0.181 phdeg 1.77
+ rbjcoef [0.99996212, -1.99992423, 0.99996212, -1.99283959, 0.99299059] rbjzeros [1.0, 1.0] rbjpoles [(0.99642+0.01176j), (0.99642-0.01176j)]
+  ratio@ 21.5 -0.61 db phase -0.1
+  ratio@ 37.7 -0.28 db phase 1.3
+  ratio@ 59.2 -0.5 db phase -2.1
+  ratio@ 80.7 -0.63 db phase -0.3
+  ratio@ 102.3 -0.43 db phase 1.6
+  ratio@ 161.5 -0.43 db phase 0.4
+  ratio@ 301.5 -0.44 db phase 0.3
+HP 100 10 coef [0.92671839, -1.85354899, 0.92682807, -1.99819216, 0.99839488] zeros [1.00172, 0.99841] pfq 99.813 4.208 errdb 0.378 phdeg 1.61
+ rbjcoef [0.99994925, -1.9998985, 0.99994925, -1.99837346, 0.9985763] rbjzeros [1.0, 1.0] rbjpoles [(0.99919+0.01422j), (0.99919-0.01422j)]
+  ratio@ 21.5 -0.88 db phase 0.2
+  ratio@ 37.7 -0.57 db phase 1.8
+  ratio@ 59.2 -0.52 db phase -1.8
+  ratio@ 80.7 -0.32 db phase -0.8
+  ratio@ 102.3 -1.96 db phase 13.6
+  ratio@ 161.5 -0.6 db phase 0.3
+  ratio@ 301.5 -0.65 db phase 0.3
