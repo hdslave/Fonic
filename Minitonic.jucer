@@ -3,8 +3,8 @@
 <JUCERPROJECT id="adPpML" name="Minitonic" projectType="audioplug" useAppConfig="0"
               pluginIsSynth="1" pluginWantsMidiIn="1" addUsingNamespaceToJuceHeader="0"
               jucerFormatVersion="1" pluginCharacteristicsValue="pluginIsSynth,pluginWantsMidiIn"
-              companyName="nicokaniak" companyWebsite="https://github.com/nicokaniak"
-              bundleIdentifier="io.github.nicokaniak.minitonic" pluginManufacturer="nicokaniak"
+              companyName="Minitonic" companyWebsite=""
+              bundleIdentifier="io.github.minitonic.minitonic" pluginManufacturer="Minitonic"
               pluginManufacturerCode="Manu" pluginCode="Adpp">
   <MAINGROUP id="yZRQ1v" name="Minitonic">
     <GROUP id="{7DA16B51-D40B-4FBC-A595-DD46CBDD22AC}" name="Source">
@@ -36,7 +36,7 @@
   </MODULES>
   <JUCEOPTIONS JUCE_STRICT_REFCOUNTEDPOINTER="1" JUCE_VST3_CAN_REPLACE_VST2="0"/>
   <EXPORTFORMATS>
-    <VS2026 targetFolder="Builds/VisualStudio2026">
+    <VS2026 targetFolder="Builds/VisualStudio2026" extraLinkerFlags="/PDBALTPATH:%_PDB%">
       <CONFIGURATIONS>
         <CONFIGURATION isDebug="1" name="Debug" targetName="Minitonic"/>
         <CONFIGURATION isDebug="0" name="Release" targetName="Minitonic"/>

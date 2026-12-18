@@ -4,7 +4,7 @@ CLAP 1.2 instrument following the [sp16plugins](https://github.com/hdslave/sp16p
 `../Source/DrumVoice.h`, shared unchanged with the JUCE plug-in; `src/plugin_base.*`, `cmake/`, `external/` and
 `package.sh` come from the sp16plugins template (MIT, see `LICENSE-sp16plugins`).
 
-- Plug-in id `io.github.nicokaniak.minitonic` (never change once released).
+- Plug-in id `io.github.minitonic.minitonic` (never change once released).
 - 33 parameters, 6 encoder pages (Oscillator, Noise, Output, Velocity, Snap Pitch, Snap Time), `clap.state`, note port
   (CLAP dialect), NOTE_END, choke (64-frame fade), `CLAP_PROCESS_SLEEP` when silent. One monophonic voice, last note
   retriggers; key 60 = pitch 0.

@@ -42,7 +42,7 @@
 namespace ProjectInfo
 {
     const char* const  projectName    = "Minitonic";
-    const char* const  companyName    = "nicokaniak";
+    const char* const  companyName    = "Minitonic";
     const char* const  versionString  = "1.0.0";
     const int          versionNumber  = 0x10000;
 }

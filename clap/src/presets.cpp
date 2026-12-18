@@ -18,8 +18,8 @@ const uint32_t kPresetCount = sizeof kPresets / sizeof kPresets[0];
 
 namespace
 {
-const clap_preset_discovery_provider_descriptor_t kProvider = {CLAP_VERSION_INIT, "io.github.nicokaniak.minitonic.presets",
-                                                               "Minitonic presets", "nicokaniak"};
+const clap_preset_discovery_provider_descriptor_t kProvider = {CLAP_VERSION_INIT, "io.github.minitonic.minitonic.presets",
+                                                               "Minitonic presets", "Minitonic"};
 
 struct Provider
 {
