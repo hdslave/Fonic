@@ -75,6 +75,7 @@ public:
         noteTranspose = (float) std::pow (2.0, (note - 60) / 12.0);
         vel = velocity;
         controlKeyValid = false;
+        ctlPhase = 0;
 
         oscPhase = 0.125f;
         modEnv = 1.0f;
@@ -121,20 +122,39 @@ public:
 
     void process (float* outL, float* outR, int numSamples)
     {
-        if (! active) // idle voice costs a memset; noteOn re-snaps every smoothed control
+        if (! active) // idle voice costs a memset; noteOn re-snaps every smoothed control and restarts the tick grid
         {
             std::fill (outL, outL + numSamples, 0.0f);
             std::fill (outR, outR + numSamples, 0.0f);
+            ctlPhase = 0;
             return;
         }
 
+        // Control ticks of controlBlockSize samples, anchored at noteOn. Everything control-rate
+        // (smoothing, coefficient design) advances only on ticks, so the rendered audio depends
+        // on the sample position in the hit, never on how the host split its blocks. The tick
+        // grid is the same one the old 32-sample control blocks fell on for 64-frame hosts.
         int done = 0;
         while (done < numSamples)
         {
-            const int n = jminLocal (numSamples - done, controlBlockSize);
-            prepareControlBlock();
+            if (ctlPhase == 0)
+                prepareControlBlock();
+            const int n = jminLocal (numSamples - done, controlBlockSize - ctlPhase);
             renderBlock (outL + done, outR + done, n);
             done += n;
+            ctlPhase += n;
+            if (! active) // voice ended inside this segment: idle state is canonical from here
+            {
+                std::fill (outL + done, outL + numSamples, 0.0f);
+                std::fill (outR + done, outR + numSamples, 0.0f);
+                ctlPhase = 0;
+                return;
+            }
+            if (ctlPhase == controlBlockSize)
+            {
+                ctlPhase = 0;
+                advanceControlTick();
+            }
         }
     }
 
@@ -150,6 +170,7 @@ public:
     {
         active = false;
         controlKeyValid = false;
+        ctlPhase = 0;
         oscEnv = {};
         noiseEnv = {};
         clap = {};
@@ -1028,23 +1049,38 @@ private:
         return table[7];
     }
 
-    float smoothBlockCoef (int n) const
-    {
-        return n == controlBlockSize ? smoothCoefBlock : 1.0f - (float) std::pow (1.0 - (double) smoothCoef, (double) n);
-    }
-
     static void smoothBlock (float& state, float target, float coef)
     {
         state += (target - state) * coef;
         if (state > -1e-20f && state < 1e-20f) state = 0.0f;
     }
 
+    // One control-tick step of every block-smoothed parameter, with the precomputed
+    // whole-tick coefficient (the old end-of-block step, now tick-aligned so odd host
+    // splits cannot change the trajectory).
+    void advanceControlTick()
+    {
+        const float coef = smoothCoefBlock;
+        smoothBlock (sWave, params.oscWave, coef);
+        smoothBlock (sFiltMode, params.noiseFiltMode, coef);
+        smoothBlock (sModRate, effectiveModRate(), coef);
+        smoothBlock (sCutoff, params.noiseFiltFreq, coef);
+        smoothBlock (sQ, params.noiseQ, coef);
+        smoothBlock (sMix, params.mix, coef);
+        smoothBlock (sDist, params.distort, coef);
+        smoothBlock (sEqFreq, params.eqFreq, coef);
+        smoothBlock (sEqGain, params.eqGainDb, coef);
+        smoothBlock (sLevel, params.levelDb, coef);
+        smoothBlock (sPan, params.pan, coef);
+        // Pitch targets are chased per sample in renderBlock straight from params (as the
+        // pre-tick engine did): a per-sample pole is split-invariant by construction, and
+        // chasing the live target keeps knob moves sample-aligned with the reference.
+    }
+
     void renderBlock (float* outL, float* outR, int numSamples)
     {
         const bool stereoNoise = params.noiseStereo;
         const bool eqOn = std::fabs (clampLocal (sEqGain, -40.0f, 40.0f)) >= 0.5f;
-        const float freqTarget = params.oscFreqHz;
-        const float modAmtTarget = effectiveModAmount();
         const float oscGain = oscNorm * oscMixGain;
         const float noiseScale = noiseVelGain * noiseLevelComp * kNoiseGain * noiseFiltGain * noiseMixGain;
         const float gainL = levelGain * panLGain;
@@ -1052,9 +1088,10 @@ private:
 
         for (int i = 0; i < numSamples; ++i)
         {
-            // per-sample only for what is modulated per sample; everything else is smoothed once per block below
-            const float freq   = smooth (sFreq, freqTarget);
-            const float modAmt = smooth (sModAmt, modAmtTarget);
+            // Per-sample pole toward the live pitch targets (split-invariant: the state
+            // advances once per sample regardless of host call boundaries).
+            const float freq = smooth (sFreq, params.oscFreqHz);
+            const float modAmt = smooth (sModAmt, effectiveModAmount());
 
             float l = 0.0f, r = 0.0f;
             if (active)
@@ -1117,19 +1154,6 @@ private:
             outL[i] = l;
             outR[i] = r;
         }
-
-        const float coef = smoothBlockCoef (numSamples);
-        smoothBlock (sWave, params.oscWave, coef);
-        smoothBlock (sFiltMode, params.noiseFiltMode, coef);
-        smoothBlock (sModRate, effectiveModRate(), coef);
-        smoothBlock (sCutoff, params.noiseFiltFreq, coef);
-        smoothBlock (sQ, params.noiseQ, coef);
-        smoothBlock (sMix, params.mix, coef);
-        smoothBlock (sDist, params.distort, coef);
-        smoothBlock (sEqFreq, params.eqFreq, coef);
-        smoothBlock (sEqGain, params.eqGainDb, coef);
-        smoothBlock (sLevel, params.levelDb, coef);
-        smoothBlock (sPan, params.pan, coef);
     }
 
     float smooth (float& state, float target) const
@@ -1151,6 +1175,7 @@ private:
     float invSrOversample = 1.0f / (44100.0f * 8.0f);
     double invSrOversampleD = 1.0 / (44100.0 * 8.0);
     float smoothCoefBlock = 0.01f;
+    int ctlPhase = 0; // samples into the current control tick; 0 at noteOn/reset/idle
     float controlKey[12] = {};
     bool controlKeyValid = false;
     float wSine = 1.0f, wTri = 0.0f, wSaw = 0.0f, oscNorm = 0.303f;
