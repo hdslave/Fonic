@@ -6,7 +6,7 @@
 #   The unit: cmake -S clap -B clap/build-unit -DCMAKE_TOOLCHAIN_FILE=cmake/sp16plugins-unit.cmake && cmake --build clap/build-unit
 #   Smoke test (desktop): ctest --test-dir clap/build -C Release
 cmake_minimum_required(VERSION 3.16)
-project(minitonic_clap VERSION 0.1.12 LANGUAGES C CXX)
+project(minitonic_clap VERSION 0.1.14 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -17,7 +17,7 @@ endif()
 
 include(cmake/sp16plugins.cmake)
 
-set(MINI_SOURCES src/entry.cpp src/plugin_base.cpp src/minitonic.cpp src/presets.cpp src/canvas.cpp)
+set(MINI_SOURCES src/entry.cpp src/plugin_base.cpp src/minitonic.cpp src/presets.cpp src/canvas.cpp src/panel.cpp)
 
 # The .clap file's name is stored by projects (SPEC 1, Format and binary): keep it in every release.
 sp16plugins_add_plugin(minitonic ${MINI_SOURCES})

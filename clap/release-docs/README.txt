@@ -1,9 +1,26 @@
-Minitonic 0.1.12
+Minitonic 0.1.14
 ================
 
 A CLAP drum instrument for the SP-16: a Microtonic-style drum voice with a sine/triangle/saw oscillator, pitched
 sweep or random pitch modulation, a noise source through a resonant filter, distortion and EQ. One voice, the last
 note retriggers it; key 60 (middle C) plays the pitch set on OSC Freq.
+
+Live pitch control in 0.1.14
+----------------------------
+
+Moving Pitch Mod Amount during a hit now reaches the selected depth
+when the next step becomes too small to change the current value.
+The SP-16 build uses less temporary storage and shares work across
+oscillator and envelope samples. The 430 factory sounds retain their
+pitch, attack and decay. The panel and browser keep the Fonic logo.
+
+Fonic screen in 0.1.13
+----------------------
+Tap a section to move the encoders to its lime tab. Drag dials vertically.
+The displays illustrate the waveform blend and filter shape. Tap the
+preset name to browse, choose a category and turn the selector to step
+through sounds. The Minitonic file name and saved settings stay compatible.
+All 430 presets use the same audio engine as 0.1.12.
 
 Live controls in 0.1.12
 -----------------------

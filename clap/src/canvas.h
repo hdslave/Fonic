@@ -27,6 +27,18 @@ class Canvas
     int height() const { return h_; }
     void setClip(const Rect& r) { clip_ = r.intersect({0, 0, w_, h_}); }
 
+    // Alpha blend into an opaque host surface, respecting the current dirty panel.
+    void tint(int x, int y, uint32_t color, unsigned opacity)
+    {
+        if (!clip_.contains(x, y)) return;
+        auto& dst = px_[y * stride_ + x];
+        if (opacity >= 256) { dst = color; return; }
+        const unsigned a = 256 - opacity;
+        const auto rb = ((dst & 0xff00ff) * a + (color & 0xff00ff) * opacity) >> 8;
+        const auto g = ((dst & 0xff00) * a + (color & 0xff00) * opacity) >> 8;
+        dst = 0xff000000 | (rb & 0xff00ff) | (g & 0xff00);
+    }
+    void title(int x, int y, const char* label, uint32_t color);
     void fill(const Rect& r, uint32_t argb);
     void outline(const Rect& r, uint32_t argb, int thickness = 2);
     void line(int x0, int y0, int x1, int y1, uint32_t argb, int thickness = 2);

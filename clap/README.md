@@ -24,7 +24,34 @@ sp16plugins repo inside the same image. Copy the .clap into the container first:
 fails with EOVERFLOW under qemu-arm, which the checker reports as "no such file or bundle binary".
 
     docker run --rm -v "%CD%":/repo -v <sp16plugins>:/sp16 sp16plugins-toolchain sh -c "cp /repo/clap/build-unit/minitonic.clap /tmp/ && qemu-arm -L /opt/sp16/sysroot /sp16/build-unit/conformance/sp16plugins-check --unit -j 3 --timeout 1800 /tmp/minitonic.clap"
-    docker run --rm -v "%CD%":/repo sp16plugins-toolchain sh -c "cp /repo/clap/build-unit/minitonic.clap /tmp/ && cp -r /repo/clap/release-docs /tmp/docs && cd /tmp && bash /repo/clap/package.sh --name Minitonic /tmp/minitonic.clap /tmp/docs /tmp/minitonic-0.1.12.zip && cp /tmp/minitonic-0.1.12.zip /repo/clap/"
+    docker run --rm -v "%CD%":/repo sp16plugins-toolchain sh -c "cp /repo/clap/build-unit/minitonic.clap /tmp/ && cp -r /repo/clap/release-docs /tmp/docs && cd /tmp && bash /repo/clap/package.sh --name Minitonic /tmp/minitonic.clap /tmp/docs /tmp/minitonic-0.1.14.zip && cp /tmp/minitonic-0.1.14.zip /repo/clap/"
+
+## Live pitch control in 0.1.14
+
+Moving Pitch Mod Amount during a hit now reaches the selected depth
+when the next step becomes too small to change the current value.
+The SP-16 build uses less temporary storage and shares work across
+oscillator and envelope samples. The 430 factory sounds retain their
+pitch, attack and decay. The panel and browser keep the Fonic logo.
+
+## Fonic screen in 0.1.13
+
+![Fonic panel on the SP-16](screen.png)
+
+The SP-16 screen uses the Fonic name. The CLAP ID, file name, saved
+parameters and 430 factory presets stay compatible with Minitonic.
+
+Tap a section to put its parameters on the encoders. The lime tab
+shows which section has focus. Drag a blue dial vertically or move a
+slider along its rail. The two displays illustrate the oscillator blend
+and filter shape. They show the control settings.
+
+Tap the preset name to browse the bank. Select a category, then tap
+a row or turn the selector. Long names are shortened on the main
+screen and shown in full in the browser. Tap CLOSE to return.
+
+KEY and SCALE set the scale for both pitch menus. Tap SNAP to choose
+degrees. Each SYNC switch follows the host tempo for the next hit.
 
 ## Audio changes in 0.1.12
 

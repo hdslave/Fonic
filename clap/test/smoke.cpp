@@ -306,7 +306,7 @@ int main()
         unsigned nonzero = 0;
         for (uint32_t px : pixels) nonzero += px != 0;
         CHECK(nonzero > 20000, "pixels painted (%u)", nonzero);
-        // Noise section starts at x 448; FILTER FREQ is its slider at y 108..128, x 458..678.
+        // The filter frequency rail sits at y 95 in the noise section.
         CHECK(scr->touch(a.p, 0, 600, 96), "touch down on the filter freq slider consumed");
         CHECK(scr->touch(a.p, 1, 640, 96), "drag consumed");
         CHECK(scr->touch(a.p, 2, 640, 96), "lift consumed");
@@ -344,6 +344,55 @@ int main()
         CHECK(mask == 126.0, "degree 1 toggled off in the mask (%f)", mask);
         CHECK(ena == 1.0, "toggling a degree turns snap on (%f)", ena);
         scr->touch(a.p, 0, 350, 240); // DONE row closes the menu
+        // Compare the retained surface against a new full paint. In
+        // particular a host edit under a modal menu must leave it intact.
+        auto compareFrame = [&](const char* what) {
+            const auto old = pixels;
+            surf.pixels = pixels.data();
+            const auto count = scr->render(a.p, &surf, false, dirty, 1);
+            CHECK(count == 1, "%s should repaint with one dirty rectangle", what);
+            bool covered = count == 1;
+            for (int i = 0; i < 780*285; ++i)
+                if (pixels[i] != old[i])
+                {
+                    const auto& d = dirty[0];
+                    if (i%780 < d.x || i%780 >= d.x+d.width || i/780 < d.y || i/780 >= d.y+d.height)
+                        covered = false;
+                }
+            CHECK(covered, "%s dirty bounds", what);
+            std::vector<uint32_t> fresh(pixels.size());
+            surf.pixels = fresh.data();
+            scr->render(a.p, &surf, true, dirty, 16);
+            CHECK(fresh == pixels, "%s partial paint equals full", what);
+            surf.pixels = pixels.data();
+            CHECK(!scr->render(a.p, &surf, false, dirty, 16), "%s idle paint", what);
+        };
+        scr->render(a.p, &surf, true, dirty, 16);
+        scr->touch(a.p, 0, 20, 40);
+        compareFrame("open key popup");
+        a.ev.clear();
+        a.ev.param(0, 1, 0.269);
+        a.process(64);
+        compareFrame("automation behind popup");
+        scr->touch(a.p, 0, 50, 210);
+        compareFrame("dismiss menu");
+        a.ev.clear();
+        a.ev.param(0, 30, 1);
+        a.ev.param(0, 6, 0.53);
+        a.process(64, 120);
+        compareFrame("enable oscillator decay sync");
+        a.ev.clear();
+        a.process(64, 91);
+        compareFrame("tempo change with time sync");
+
+        // Select a different category, then step in it with the encoder.
+        scr->touch(a.p, 0, 120, 16);
+        scr->touch(a.p, 0, 65, 88);
+        compareFrame("change browser category");
+        scr->selector_turn(a.p, 1);
+        compareFrame("select preset in new category");
+        scr->touch(a.p, 0, 700, 15);
+        compareFrame("close browser");
         scr->on_close(a.p);
     }
 

@@ -187,6 +187,47 @@ void liveTuning()
     }
 }
 
+void livePitchDepth()
+{
+    // A held two-octave shift gives a period of 20 or 320 samples.
+    // After the glide settles, both repeat over 320 frames. Account
+    // for the amplitude envelope and leave the carrier phase free.
+    for (int rate : {44100, 48000, 96000, 192000})
+        for (float amount : {-24.0f, 24.0f})
+        {
+            const auto render = [&](int block) {
+                DrumVoice v;
+                v.prepare(rate);
+                Params p;
+                p.oscFreqHz = rate / 80.0f;
+                p.pitchModRate = 0;
+                p.oscDecayMs = 10000;
+                p.mix = 0;
+                hit(v, p, 19);
+                p.pitchModAmt = amount;
+                v.setParams(p);
+                const int settle = rate / 5;
+                Samples l(settle + 640), r(l.size());
+                for (int i = 0; i < (int) l.size(); i += block)
+                    v.process(l.data() + i, r.data() + i, std::min(block, (int) l.size() - i));
+                return l;
+            };
+            auto l = render(37);
+            check(difference(l, render(64)) == 0, "live pitch depth block splits", rate);
+            const int half = amount > 0 ? 10 : 160;
+            const double halfFade = std::pow(0.001, half / (10.0 * rate));
+            const double fade = std::pow(0.001, 320.0 / (10.0 * rate));
+            double error = 0, peak = 0;
+            for (size_t i = l.size() - 320; i < l.size(); ++i)
+            {
+                error = std::max(error, std::fabs(l[i] - l[i - 320] * fade));
+                error = std::max(error, std::fabs(l[i] + l[i - half] * halfFade));
+                peak = std::max(peak, std::fabs(double(l[i])));
+            }
+            check(peak > 0.05 && error < 1e-6, "live pitch depth reaches target", error);
+        }
+}
+
 void randomPitchTail()
 {
     // A longer noise tail keeps the random pitch filter running even
@@ -729,6 +770,7 @@ int main()
     repeatability();
     pitchTail();
     liveTuning();
+    livePitchDepth();
     randomPitchTail();
     bassEq();
     liveEqThreshold();

@@ -19,8 +19,6 @@ int main(int argc, char** argv)
     const clap_plugin_t* p = f->create_plugin(f, &host, d->id);
     p->init(p);
     p->activate(p, 44100, 1, 1024);
-    // move a few values off centre so the sliders show something
-    const clap_plugin_params_t* pa = (const clap_plugin_params_t*) p->get_extension(p, CLAP_EXT_PARAMS);
     const sixteen_plugin_screen_t* scr = (const sixteen_plugin_screen_t*) p->get_extension(p, "org.sixteen.screen/2");
     if (! scr)
     {
@@ -49,42 +47,48 @@ int main(int argc, char** argv)
     surf.pixels = px2.data();
     scr->render(p, &surf, true, dirty, 16);
 
-    // 32-bit BMP, bottom-up
-    FILE* fp = std::fopen(out, "wb");
-    if (! fp) return 1;
-    const int w = 780, h = 285;
-    const uint32_t imgSize = w * h * 4;
-    uint8_t hdr[54] = {'B', 'M'};
-    auto put32 = [&](int at, uint32_t v) { hdr[at] = v & 0xff; hdr[at+1] = (v>>8)&0xff; hdr[at+2]=(v>>16)&0xff; hdr[at+3]=(v>>24)&0xff; };
-    put32(2, 54 + imgSize); put32(10, 54); put32(14, 40); put32(18, w); put32(22, h);
-    hdr[26] = 1; hdr[28] = 32;
-    put32(34, imgSize);
-    std::fwrite(hdr, 1, 54, fp);
-    for (int y = h - 1; y >= 0; --y)
-        for (int x = 0; x < w; ++x)
-        {
-            uint32_t c = px[y * w + x];
-            uint8_t bgra[4] = {(uint8_t) (c & 0xff), (uint8_t) ((c >> 8) & 0xff), (uint8_t) ((c >> 16) & 0xff), 255};
-            std::fwrite(bgra, 1, 4, fp);
-        }
-    std::fclose(fp);
-    std::printf("wrote %s\n", out);
-
-    fp = std::fopen("popup.bmp", "wb");
-    if (fp)
+    // Tap outside to dismiss the key menu, then open the bank and select a hit.
+    auto tap = [&](int x, int y) {
+        scr->touch(p, SIXTEEN_TOUCH_DOWN, x, y);
+        scr->touch(p, SIXTEEN_TOUCH_UP, x, y);
+    };
+    tap(30, 200);
+    tap(120, 16);
+    tap(300, 100);
+    std::vector<uint32_t> browser(px.size()), hit(px.size()), degrees(px.size());
+    for (auto* image : {&browser, &hit, &degrees})
     {
-        std::fwrite(hdr, 1, 54, fp);
-        for (int y = h - 1; y >= 0; --y)
-            for (int x = 0; x < w; ++x)
-            {
-                uint32_t c = px2[y * w + x];
-                uint8_t bgra[4] = {(uint8_t) (c & 0xff), (uint8_t) ((c >> 8) & 0xff), (uint8_t) ((c >> 16) & 0xff), 255};
-                std::fwrite(bgra, 1, 4, fp);
-            }
-        std::fclose(fp);
-        std::printf("wrote popup.bmp\n");
+        if (image == &hit) tap(700, 15);
+        if (image == &degrees) tap(220, 135);
+        surf.pixels = image->data();
+        scr->render(p, &surf, true, dirty, 16);
     }
+
+    const auto write = [](const char* path, const std::vector<uint32_t>& image) {
+        FILE* fp = std::fopen(path, "wb");
+        if (!fp) return false;
+        const int w = 780, h = 285;
+        const uint32_t imgSize = w*h*4;
+        uint8_t hdr[54] = {'B', 'M'};
+        auto put32 = [&](int pos, uint32_t v) {
+            for (int i=0; i<4; ++i) hdr[pos+i] = uint8_t(v >> (i*8));
+        };
+        put32(2, 54+imgSize); put32(10, 54); put32(14, 40); put32(18, w); put32(22, h);
+        hdr[26] = 1; hdr[28] = 32; put32(34, imgSize);
+        bool ok = std::fwrite(hdr, 1, 54, fp) == 54;
+        for (int y=h-1; y>=0 && ok; --y)
+            for (int x=0; x<w && ok; ++x)
+            {
+                const uint32_t color = image[y*w+x];
+                const uint8_t bgra[] = {uint8_t(color), uint8_t(color>>8), uint8_t(color>>16), 255};
+                ok = std::fwrite(bgra, 1, 4, fp) == 4;
+            }
+        return std::fclose(fp) == 0 && ok;
+    };
+    const bool ok = write(out, px) && write("popup.bmp", px2) && write("browser.bmp", browser)
+                    && write("hit.bmp", hit) && write("degrees.bmp", degrees);
+    scr->on_close(p);
     p->deactivate(p); p->destroy(p);
     clap_entry.deinit();
-    return 0;
+    return ok ? 0 : 1;
 }

@@ -130,7 +130,6 @@ public:
         const float inverse = (127.0f - scaled) / 63.0f;
         oscVelGain = velocityGain (inverse, params.velOsc);
         noiseVelGain = params.velOsc == params.velNoise ? oscVelGain : velocityGain (inverse, params.velNoise);
-        updateNoiseScale();
         const float modBase = velocityBase (inverse, params.velMod);
         modVelGain = modBase == 1.0f ? 1.0f : std::pow (modBase, 2.1f);
 
@@ -613,7 +612,11 @@ private:
     static double renderGeometric (float* dst, int n, double v, double coef, float gain)
     {
 #if defined(__arm__) && defined(__ARM_NEON) && defined(__GNUC__) && !defined(__clang__)
-        for (; n >= 8; n -= 8)
+        // Scale the eight rounded samples in two vectors. The envelope
+        // recurrence still runs in double. NEON multiplies require
+        // round-to-nearest with flush-to-zero, unlike scalar VFP.
+        const bool vectorGain = ! scaled || (n >= 8 && neonMode());
+        for (; vectorGain && n >= 8; n -= 8)
         {
             __asm__ volatile (
                 ".irp lane,0,1,2,3,4,5,6,7\n\t"
@@ -621,9 +624,8 @@ private:
                 "vmul.f64 %P[value], %P[value], %P[coef]\n\t"
                 ".endr\n\t"
                 ".if %c[scaled]\n\t"
-                ".irp lane,0,1,2,3,4,5,6,7\n\t"
-                "vmul.f32 s\\lane, s\\lane, %[gain]\n\t"
-                ".endr\n\t"
+                "vmul.f32 q0, q0, %y[gain]\n\t"
+                "vmul.f32 q1, q1, %y[gain]\n\t"
                 ".endif\n\t"
                 "vstmia %[ptr]!, {s0-s7}"
                 : [ptr] "+&r" (dst), [value] "+&w" (v)
@@ -1040,7 +1042,12 @@ private:
         // (the common case) the whole block of transcendental maths is skipped.
         const ControlKey key = { sCutoff, sQ, sFiltMode, sEqFreq, sEqGain, sDist, sMix, sLevel, sPan, sModRate, sWave, (float) pitchMode() };
         if (controlKeyValid && std::memcmp (&key, &controlKey, sizeof key) == 0)
+        {
+            // Velocity can change on a retrigger even when the filter
+            // and mixer are unchanged. Otherwise the cached gain holds.
+            if (firstTick) updateNoiseScale();
             return;
+        }
         // A moving pan knob, for example, must not rebuild two filters every tick.
         const bool all = ! controlKeyValid;
         if (all || sWave != controlKey.wave)
@@ -1275,8 +1282,11 @@ private:
     {
         const float32x4_t one = vdupq_n_f32 (1.0f);
         const float32x4_t half = vdupq_n_f32 (0.5f);
-        const float32x4_t tri = vdupq_n_f32 (step.triDt);
-        const float32x4_t saw = vdupq_n_f32 (step.sawDt);
+        const auto tri = vdupq_n_f32 (step.triDt);
+        const auto saw = vdupq_n_f32 (step.sawDt);
+        const auto triScale = vmulq_f32 (tri, vdupq_n_f32 (4.0f / 3.0f));
+        const auto triWeight = vld1q_dup_f32 (&wTri);
+        const auto sawWeight = vld1q_dup_f32 (&wSaw);
         const auto invTri = vdupq_n_f32 (loopTri ? 1.0f / step.triDt : 0.0f);
         const auto invSaw = vdupq_n_f32 (loopSaw ? 1.0f / step.sawDt : 0.0f);
         // Both distances and widths are nonnegative. Comparing their
@@ -1288,12 +1298,17 @@ private:
         if (pd >= 0.5) pd -= 1.0;
         for (int k = 0; k < oversample; k += 4)
         {
-            const auto advance = [&] {
+            // Four substeps advance at most a quarter cycle below
+            // Nyquist. Reserve one extra substep for rounding at the seam.
+            const bool nearWrap = pd > 3.0 / 16.0;
+            const auto advance = [&](bool wrap) {
                 pd += step.inc;
-                if (pd >= 0.5) pd -= 1.0;
+                if (wrap && pd >= 0.5) pd -= 1.0;
                 return (float) pd;
             };
-            const float32x4_t phase = { advance(), advance(), advance(), advance() };
+            const float32x4_t phase = nearWrap
+                ? float32x4_t { advance (true), advance (true), advance (true), advance (true) }
+                : float32x4_t { advance (false), advance (false), advance (false), advance (false) };
             const auto p = vabsq_f32 (phase);
             auto term = vdupq_n_f32 (0.0f);
             if (loopTri)
@@ -1304,8 +1319,8 @@ private:
                 const auto z = vmlsq_f32 (one, opposite, invTri);
                 const auto correction = vsubq_f32 (cube (x), vbslq_f32 (below (opposite, tri), cube (z), term));
                 const auto ramp = vmlsq_f32 (one, d, vdupq_n_f32 (4.0f));
-                const auto y = vmlsq_n_f32 (ramp, correction, (4.0f / 3.0f) * step.triDt);
-                term = vmulq_n_f32 (vbslq_f32 (below (d, tri), y, ramp), wTri);
+                const auto y = vmlsq_f32 (ramp, correction, triScale);
+                term = vmulq_f32 (vbslq_f32 (below (d, tri), y, ramp), triWeight);
             }
             if (loopSaw)
             {
@@ -1313,9 +1328,9 @@ private:
                 const auto delta = vsubq_f32 (x, p);
                 const auto curve = vmlsq_f32 (vaddq_f32 (delta, delta), x, x);
                 const auto ramp = vsubq_f32 (one, vaddq_f32 (p, p));
-                term = vmlaq_n_f32 (term, vbslq_f32 (below (p, saw), curve, ramp), wSaw);
+                term = vmlaq_f32 (term, vbslq_f32 (below (p, saw), curve, ramp), sawWeight);
             }
-            const auto sign = vandq_u32 (vreinterpretq_u32_f32 (phase), vdupq_n_u32 (0x80000000u));
+            const auto sign = veorq_u32 (vreinterpretq_u32_f32 (phase), vreinterpretq_u32_f32 (p));
             const auto y = vreinterpretq_f32_u32 (veorq_u32 (sign, vreinterpretq_u32_f32 (term)));
             sum += vgetq_lane_f32 (y, 0);
             sum += vgetq_lane_f32 (y, 1);
@@ -1758,11 +1773,8 @@ private:
             {
                 // A tiny edit step can round back to the previous float
                 // indefinitely. Finish that glide on the requested pitch.
-                const float previous = sFreq;
-                smooth (sFreq, freqTarget);
-                if (sFreq == previous) sFreq = freqTarget;
-                baseHz = sFreq * noteTranspose;
-                depth = smooth (sModAmt, modAmtTarget) * modVelGain;
+                baseHz = smoothPitch (sFreq, freqTarget) * noteTranspose;
+                depth = smoothPitch (sModAmt, modAmtTarget) * modVelGain;
             }
             const float st = depth * freq[i];
             freq[i] = baseHz * fastExp2 (st * (1.0f / 12.0f));
@@ -1833,12 +1845,14 @@ private:
         __restrict__
 #endif
     {
-        const bool stereoNoise = params.noiseStereo || stereoWidth != 0;
-        const bool changingWidth = stereoWidth != (params.noiseStereo ? stereoRamp : 0);
         // Stage the independent pitch/oscillator and noise paths separately.
         // The last active sample consumes all its noise draws even when
         // the output is then forced to zero.
-        float oscillator[renderCapacity], scratch[renderCapacity];
+        // The mixers consume each oscillator sample before replacing
+        // that same frame. Stage it in the left output so a 64-frame
+        // span needs only one temporary buffer for pitch and noise.
+        float* const oscillator = outL;
+        float scratch[renderCapacity];
         const int oscCount = renderExp<false> (oscEnv, oscillator, numSamples, 1.0f);
         float* const freq = scratch;
         renderFrequencies (freq, oscCount);
@@ -1877,8 +1891,9 @@ private:
         }
         active = oscEnv.decayLeft > 0 || ! noiseEnv.done;
 
-        if (stereoNoise)
+        if (params.noiseStereo || stereoWidth != 0)
         {
+            const bool changingWidth = stereoWidth != (params.noiseStereo ? stereoRamp : 0);
             int i = 0;
 #if defined(__arm__) && defined(__ARM_NEON)
             // Preserve the vector path through the last noise sample, even
@@ -1952,9 +1967,11 @@ private:
         return count;
     }
 
-    float smooth (float& state, float target) const
+    float smoothPitch (float& state, float target) const
     {
+        const float previous = state;
         state += (target - state) * smoothCoef;
+        if (state == previous) state = target;
         return state;
     }
 

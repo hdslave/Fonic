@@ -91,7 +91,7 @@ namespace
 struct Glyph
 {
     char c;
-    const char* rows[7];
+    char rows[7][6];
 };
 const Glyph kFont[] = {
     {' ', {".....", ".....", ".....", ".....", ".....", ".....", "....."}},
@@ -141,6 +141,8 @@ const Glyph kFont[] = {
     {'<', {"...#.", "..#..", ".#...", "#....", ".#...", "..#..", "...#."}},
     {'>', {".#...", "..#..", "...#.", "....#", "...#.", "..#..", ".#..."}},
     {'#', {".#.#.", ".#.#.", "#####", ".#.#.", "#####", ".#.#.", ".#.#."}},
+    {'(', {"...#.", "..#..", ".#...", ".#...", ".#...", "..#..", "...#."}},
+    {')', {".#...", "..#..", "...#.", "...#.", "...#.", "..#..", ".#..."}},
     {'?', {".###.", "#...#", "....#", "...#.", "..#..", ".....", "..#.."}},
 };
 
@@ -153,6 +155,19 @@ const Glyph* glyph(char c)
     return glyph('?');
 }
 } // namespace
+
+// Slanted 8 x 10 display lettering, using the same alphabet as the readouts.
+void Canvas::title(int x, int y, const char* label, uint32_t color)
+{
+    for (; *label; ++label, x += 10)
+    {
+        const Glyph* g = glyph(*label);
+        for (int row = 0; row < 10; ++row)
+            for (int col = 0; col < 5; ++col)
+                if (g->rows[(row * 7 + 3) / 10][col] == '#')
+                    fill({x + (10 - row) / 4 + col * 3 / 2, y + row, 2, 1}, color);
+    }
+}
 
 int Canvas::text(int x, int y, const char* s, int scale, uint32_t c)
 {

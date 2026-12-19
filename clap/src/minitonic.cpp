@@ -10,6 +10,7 @@
 
 #include "plugin_base.h"
 #include "canvas.h"
+#include "panel.h"
 #include "presets.h"
 
 #include "DrumVoice.h"
@@ -174,7 +175,7 @@ const char* const kFeatures[] = {CLAP_PLUGIN_FEATURE_INSTRUMENT, CLAP_PLUGIN_FEA
 
 // The id never changes once released: projects store it (SPEC 1, Format and binary).
 const clap_plugin_descriptor_t kDescriptor = {CLAP_VERSION_INIT, "io.github.minitonic.minitonic", "Minitonic",
-                                              "Minitonic", "", "", "", "0.1.12",
+                                              "Minitonic", "", "", "", "0.1.14",
                                               "Microtonic-style drum voice: oscillator, noise, distortion, EQ",
                                               kFeatures};
 
@@ -199,7 +200,7 @@ class MiniScreen
     uint32_t paint(tpl::Canvas& c, bool full, sixteen_screen_rect_t* dirty, uint32_t maxDirty);
     bool touch(int32_t phase, int32_t x, int32_t y);
     bool selectorTurn(int32_t delta);
-    // An encoder was turned on the host's page (any thread): the red frame moves to that parameter's section.
+    // An encoder was turned on the host's page (any thread): the focus tab moves to that parameter's section.
     void followParam(uint32_t index);
 
     static const sixteen_plugin_screen_t kVersion2;
@@ -245,6 +246,7 @@ class MiniScreen
     {
         double v[kParamCount] = {};
         int page = 0, preset = -1, cat = 0, top = 0, popup = 0;
+        double bpm = 0;
         bool browse = false;
     };
     void layout();
@@ -392,7 +394,11 @@ class Mini final : public tpl::PluginBase
     void updateTempo(const clap_event_transport_t& t)
     {
         if ((t.flags & CLAP_TRANSPORT_HAS_TEMPO) && t.tempo > 0.0 && std::isfinite(t.tempo))
+        {
+            if (bpm_.load(std::memory_order_relaxed) == t.tempo) return;
             bpm_.store(t.tempo, std::memory_order_relaxed);
+            if (timeSnap_) screenChanged();
+        }
     }
 
     // Only remap a nonlinear curve when its own input changes. Keep the unsnapped
@@ -637,15 +643,11 @@ class Mini final : public tpl::PluginBase
 
 // ---- The screen page ---------------------------------------------------------------------------------------------
 // Four sections as in the desktop editor (OUTPUT, OSCILLATOR, NOISE, VELOCITY), which are also the four
-// remote-controls pages: tapping a section frames it in red and asks the host to put its six encoders on that page
-// (SPEC 6.2); turning an encoder moves the frame there. Painting follows the template: each section is compared with
+// remote-controls pages: tapping a section lights its tab and asks the host to put its six encoders on that page
+// (SPEC 6.2); turning an encoder lights its section. Painting follows the template: each section is compared with
 // what it showed and repainted alone, clipped to its own rectangle, which is then reported as dirty (SPEC 9).
 namespace
 {
-constexpr uint32_t kGround = 0xFF8A8A85, kSection = 0xFFC9C9C3, kSectionLine = 0xFF9A9A94, kInk = 0xFF2E2E2C,
-                   kDim = 0xFF5E5E5A, kBlue = 0xFF3366D6, kFrame = 0xFFE5533C, kFace = 0xFFE8E8E3, kRim = 0xFF76766F,
-                   kTrough = 0xFFA6A6A0, kThumb = 0xFFF1F1ED, kBtnOn = 0xFFBBD0F7;
-
 void text(char* out, uint32_t size, const tpl::ParamInfo& p, double v)
 {
     if (p.toText)
@@ -653,9 +655,6 @@ void text(char* out, uint32_t size, const tpl::ParamInfo& p, double v)
     else
         std::snprintf(out, size, "%g", v);
 }
-
-int textW(const char* s) { return (int) std::strlen(s) * 6; }
-void centered(tpl::Canvas& c, int cx, int y, const char* s, uint32_t color) { c.text(cx - textW(s) / 2, y, s, 1, color); }
 
 bool stepped(const tpl::ParamInfo& p) { return (p.flags & CLAP_PARAM_IS_STEPPED) != 0; }
 
@@ -675,51 +674,6 @@ int sectionOf(clap_id id)
     if (id == kSnapNoise || id == kSnapNoiseDeg || id == kSnapNoiseAtk || id == kSnapNoiseDec)
         return 2;
     return id <= kOscDecay ? 1 : id <= kNoiseStereo ? 2 : id <= kPan ? 0 : 3;
-}
-
-void knob(tpl::Canvas& c, const tpl::Rect& r, double norm)
-{
-    const int cx = r.x + r.w / 2, cy = r.y + r.h / 2, rad = r.w / 2;
-    c.disc(cx, cy, rad, kRim);
-    c.disc(cx, cy, rad - 2, kFace);
-    const double a = (-135.0 + norm * 270.0) * 3.14159265358979 / 180.0;
-    const double sx = std::sin(a), sy = -std::cos(a);
-    c.line(cx + (int) std::lround(sx * rad * 0.25), cy + (int) std::lround(sy * rad * 0.25),
-           cx + (int) std::lround(sx * (rad - 4)), cy + (int) std::lround(sy * (rad - 4)), kBlue, 3);
-}
-
-void hslider(tpl::Canvas& c, const tpl::Rect& r, double norm)
-{
-    const int cy = r.y + r.h / 2;
-    c.fill({r.x, cy - 4, r.w, 8}, kTrough);
-    c.outline({r.x, cy - 4, r.w, 8}, kRim, 1);
-    const int tx = r.x + (int) std::lround(norm * (r.w - 14));
-    c.fill({tx, r.y, 14, r.h}, kThumb);
-    c.outline({tx, r.y, 14, r.h}, kRim, 1);
-    c.fill({tx + 6, r.y + 3, 2, r.h - 6}, kBlue);
-}
-
-void vslider(tpl::Canvas& c, const tpl::Rect& r, double norm)
-{
-    const int cx = r.x + r.w / 2;
-    c.fill({cx - 4, r.y, 8, r.h}, kTrough);
-    c.outline({cx - 4, r.y, 8, r.h}, kRim, 1);
-    const int ty = r.y + (int) std::lround((1.0 - norm) * (r.h - 14));
-    c.fill({r.x, ty, r.w, 14}, kThumb);
-    c.outline({r.x, ty, r.w, 14}, kRim, 1);
-    c.fill({r.x + 3, ty + 6, r.w - 6, 2}, kBlue);
-}
-
-void button(tpl::Canvas& c, const tpl::Rect& r, const char* label, bool on)
-{
-    c.fill(r, on ? kBtnOn : kFace);
-    c.outline(r, on ? kBlue : kRim, on ? 2 : 1);
-    c.text(r.x + (r.w - textW(label)) / 2, r.y + (r.h - 7) / 2, label, 1, kInk);
-}
-
-void upper(char* out, uint32_t size, const char* s, int maxChars)
-{
-    std::snprintf(out, size, "%.*s", maxChars, s);
 }
 
 tpl::Rect grow(const tpl::Rect& r, int dx, int dy) { return {r.x - dx, r.y - dy, r.w + 2 * dx, r.h + 2 * dy}; }
@@ -768,8 +722,8 @@ void MiniScreen::add(clap_id id, Kind kind, const tpl::Rect& r, const char* labe
 
 void MiniScreen::layout()
 {
-    const int gap = 6;
-    const int widths[3] = {190, 240, 240};
+    const int gap = 0;
+    const int widths[3] = {199, 246, 246};
     int x = gap;
     for (int s = 0; s < kSections; ++s)
     {
@@ -786,52 +740,51 @@ void MiniScreen::layout()
     };
 
     {
-        const tpl::Rect s = rect_[kColOut];
-        add(kSnapKey, kDropdown, {s.x + 10, s.y + 26, s.w - 20, 16}, "KEY", kColOut, 1);
-        add(kSnapMode, kDropdown, {s.x + 10, s.y + 48, s.w - 20, 16}, "SCALE", kColOut, 2);
-        add(kMix, kHSlider, {s.x + 10, s.y + 74, s.w - 20, 16}, "MIX", kColOut);
-        add(kEqFreq, kHSlider, {s.x + 10, s.y + 102, s.w - 20, 16}, "EQ FREQ", kColOut);
-        knobAt(kDistort, s.x + s.w / 4, s.y + 154, 17, "DISTORT", kColOut);
-        knobAt(kEqGain, s.x + s.w * 3 / 4, s.y + 154, 17, "EQ GAIN", kColOut);
-        knobAt(kLevel, s.x + s.w / 4, s.y + 216, 17, "LEVEL", kColOut);
-        knobAt(kPan, s.x + s.w * 3 / 4, s.y + 216, 17, "PAN", kColOut);
-        presetBtn_ = {s.x + 58, s.y + 4, s.w - 64, 18};
+        presetBtn_ = {88, 5, 104, 22};
+        add(kSnapKey, kDropdown, {9, 34, 66, 21}, "KEY", kColOut, 1);
+        add(kSnapMode, kDropdown, {78, 34, 113, 21}, "SCALE", kColOut, 2);
+        add(kMix, kHSlider, {12, 74, 175, 16}, "MIX", kColOut);
+        add(kEqFreq, kHSlider, {12, 106, 175, 16}, "EQ FREQ", kColOut);
+        knobAt(kDistort, 51, 154, 17, "DISTORT", kColOut);
+        knobAt(kEqGain, 148, 154, 17, "EQ GAIN", kColOut);
+        knobAt(kLevel, 51, 217, 17, "LEVEL", kColOut);
+        knobAt(kPan, 148, 217, 17, "PAN", kColOut);
     }
     {
         const tpl::Rect s = rect_[kColOsc];
-        knobAt(kOscWave, s.x + s.w / 2, s.y + 40, 18, "WAVEFORM", kColOsc);
-        add(kOscFreq, kHSlider, {s.x + 10, s.y + 88, s.w - 20, 16}, "OSC FREQ", kColOsc);
-        add(kSnapOsc, kDropdown, {s.x + 10, s.y + 122, 130, 15}, "SNAP", kColOsc, 3);
-        add(kPitchModShape, kButton, {s.x + 10, s.y + 152, 58, 21}, "DECAY", kColOsc, 0);
-        add(kPitchModShape, kButton, {s.x + 10, s.y + 177, 58, 21}, "SINE", kColOsc, 1);
-        add(kPitchModShape, kButton, {s.x + 10, s.y + 202, 58, 21}, "RANDOM", kColOsc, 2);
-        knobAt(kPitchModAmt, s.x + 105, s.y + 162, 16, "AMOUNT", kColOsc);
-        knobAt(kPitchModRate, s.x + 105, s.y + 220, 16, "RATE", kColOsc);
-        add(kSnapOscAtk, kToggle, {s.x + 150, s.y + 141, 16, 11}, "S", kColOsc);
-        add(kSnapOscDec, kToggle, {s.x + 198, s.y + 141, 16, 11}, "S", kColOsc);
-        add(kOscAttack, kVSlider, {s.x + 150, s.y + 156, 16, 74}, "ATTACK", kColOsc);
-        add(kOscDecay, kVSlider, {s.x + 198, s.y + 156, 16, 74}, "DECAY", kColOsc);
+        knobAt(kOscWave, s.x + 123, 42, 20, "WAVEFORM", kColOsc);
+        add(kOscFreq, kHSlider, {s.x + 14, 87, s.w - 28, 16}, "OSC FREQ", kColOsc);
+        add(kSnapOsc, kDropdown, {s.x + 11, 121, 124, 20}, "SNAP", kColOsc, 3);
+        add(kPitchModShape, kButton, {s.x + 11, 155, 60, 22}, "DECAY", kColOsc, 0);
+        add(kPitchModShape, kButton, {s.x + 11, 180, 60, 22}, "SINE", kColOsc, 1);
+        add(kPitchModShape, kButton, {s.x + 11, 205, 60, 22}, "RANDOM", kColOsc, 2);
+        knobAt(kPitchModAmt, s.x + 105, 164, 16, "AMOUNT", kColOsc);
+        knobAt(kPitchModRate, s.x + 105, 222, 16, "RATE", kColOsc);
+        add(kSnapOscAtk, kToggle, {s.x + 146, 123, 36, 19}, "SYNC", kColOsc);
+        add(kSnapOscDec, kToggle, {s.x + 196, 123, 36, 19}, "SYNC", kColOsc);
+        add(kOscAttack, kVSlider, {s.x + 156, 151, 16, 79}, "ATTACK", kColOsc);
+        add(kOscDecay, kVSlider, {s.x + 206, 151, 16, 79}, "DECAY", kColOsc);
     }
     {
         const tpl::Rect s = rect_[kColNoise];
-        knobAt(kNoiseFiltMode, s.x + s.w / 2 - 20, s.y + 40, 18, "FILTER MODE", kColNoise);
-        add(kNoiseStereo, kToggle, {s.x + s.w - 62, s.y + 28, 52, 20}, "STEREO", kColNoise);
-        add(kNoiseFiltFreq, kHSlider, {s.x + 10, s.y + 88, s.w - 20, 16}, "FILTER FREQ", kColNoise);
-        add(kSnapNoise, kDropdown, {s.x + 10, s.y + 122, 130, 15}, "SNAP", kColNoise, 4);
-        add(kNoiseEnvShape, kButton, {s.x + 76, s.y + 152, 58, 21}, "EXP", kColNoise, 0);
-        add(kNoiseEnvShape, kButton, {s.x + 76, s.y + 177, 58, 21}, "LINEAR", kColNoise, 1);
-        add(kNoiseEnvShape, kButton, {s.x + 76, s.y + 202, 58, 21}, "CLAP", kColNoise, 2);
-        knobAt(kNoiseQ, s.x + 36, s.y + 192, 18, "FILTER Q", kColNoise);
-        add(kSnapNoiseAtk, kToggle, {s.x + 150, s.y + 141, 16, 11}, "S", kColNoise);
-        add(kSnapNoiseDec, kToggle, {s.x + 198, s.y + 141, 16, 11}, "S", kColNoise);
-        add(kNoiseAttack, kVSlider, {s.x + 150, s.y + 156, 16, 74}, "ATTACK", kColNoise);
-        add(kNoiseDecay, kVSlider, {s.x + 198, s.y + 156, 16, 74}, "DECAY", kColNoise);
+        knobAt(kNoiseFiltMode, s.x + 123, 42, 20, "FILTER MODE", kColNoise);
+        add(kNoiseStereo, kToggle, {s.x + 155, 37, 64, 23}, "STEREO", kColNoise);
+        add(kNoiseFiltFreq, kHSlider, {s.x + 14, 87, s.w - 28, 16}, "FILTER FREQ", kColNoise);
+        add(kSnapNoise, kDropdown, {s.x + 11, 121, 124, 20}, "SNAP", kColNoise, 4);
+        add(kNoiseEnvShape, kButton, {s.x + 75, 155, 60, 22}, "EXP", kColNoise, 0);
+        add(kNoiseEnvShape, kButton, {s.x + 75, 180, 60, 22}, "LINEAR", kColNoise, 1);
+        add(kNoiseEnvShape, kButton, {s.x + 75, 205, 60, 22}, "CLAP", kColNoise, 2);
+        knobAt(kNoiseQ, s.x + 39, 189, 18, "FILTER Q", kColNoise);
+        add(kSnapNoiseAtk, kToggle, {s.x + 146, 123, 36, 19}, "SYNC", kColNoise);
+        add(kSnapNoiseDec, kToggle, {s.x + 196, 123, 36, 19}, "SYNC", kColNoise);
+        add(kNoiseAttack, kVSlider, {s.x + 156, 151, 16, 79}, "ATTACK", kColNoise);
+        add(kNoiseDecay, kVSlider, {s.x + 206, 151, 16, 79}, "DECAY", kColNoise);
     }
     {
         const tpl::Rect s = rect_[kColVel];
-        knobAt(kVelOsc, s.x + s.w / 2, s.y + 44, 22, "OSC", kColVel);
-        knobAt(kVelNoise, s.x + s.w / 2, s.y + 128, 22, "NOISE", kColVel);
-        knobAt(kVelMod, s.x + s.w / 2, s.y + 212, 22, "MOD", kColVel);
+        knobAt(kVelOsc, s.x + s.w / 2, 43, 22, "OSC", kColVel);
+        knobAt(kVelNoise, s.x + s.w / 2, 128, 22, "NOISE", kColVel);
+        knobAt(kVelMod, s.x + s.w / 2, 213, 22, "MOD", kColVel);
     }
 
     cats_[0] = {};
@@ -907,6 +860,10 @@ bool MiniScreen::differs(int panel, const View& a, const View& b) const
                 return true;
         return false;
     }
+    if (a.bpm != b.bpm &&
+        ((panel == kColOsc && (b.v[kSnapOscAtk] || b.v[kSnapOscDec])) ||
+         (panel == kColNoise && (b.v[kSnapNoiseAtk] || b.v[kSnapNoiseDec]))))
+        return true;
     if ((a.page == panel) != (b.page == panel))
         return true;
     if (panel == kColOut && a.preset != b.preset)
@@ -948,6 +905,7 @@ uint32_t MiniScreen::paint(tpl::Canvas& c, bool full, sixteen_screen_rect_t* dir
     now.cat = bcat_;
     now.top = btop_;
     now.popup = popup_;
+    now.bpm = m_.bpm();
 
     full = full || ! valid_ || now.browse != shown_.browse || now.popup != shown_.popup;
     tpl::Rect painted[kPanels];
@@ -955,7 +913,7 @@ uint32_t MiniScreen::paint(tpl::Canvas& c, bool full, sixteen_screen_rect_t* dir
     if (full)
     {
         c.setClip({0, 0, c.width(), c.height()});
-        c.fill({0, 0, c.width(), c.height()}, kGround);
+        c.fill({0, 0, c.width(), c.height()}, panel::snow);
     }
     for (int p = 0; p < kPanels; ++p)
     {
@@ -965,7 +923,9 @@ uint32_t MiniScreen::paint(tpl::Canvas& c, bool full, sixteen_screen_rect_t* dir
             continue;
         if (browse_ && p < kBrowse) // the browser covers the sections
             continue;
-        if (! full && ! differs(p, now, shown_))
+        // A host edit can repaint a section underneath an open menu.
+        // Composite the menu last even when its selected row stayed put.
+        if (!full && !(p == kPopup && count) && !differs(p, now, shown_))
             continue;
         const tpl::Rect r = rect_[p].intersect({0, 0, c.width(), c.height()});
         if (r.empty())
@@ -1038,118 +998,128 @@ void displayText(const tpl::PluginBase& m, char* out, uint32_t n, clap_id id, co
 
 void MiniScreen::draw(tpl::Canvas& c, int panel, const View& v)
 {
-    if (panel == kBrowse)
-        return drawBrowse(c, v);
-    if (panel == kPopup)
-        return drawPopup(c, v);
-    static const char* const titles[kSections] = {"OUTPUT", "OSCILLATOR", "NOISE", "VELOCITY"};
-    const tpl::Rect r = rect_[panel];
-    const bool active = v.page == panel;
-    c.fill(r, kSection);
-    c.outline(r, kSectionLine, 1);
-    c.text(r.x + 8, r.y + 6, titles[panel], 1, active ? kFrame : kDim);
-    char val[32];
+    using namespace mini::panel;
+    if (panel == kBrowse) return drawBrowse(c, v);
+    if (panel == kPopup) return drawPopup(c, v);
+    const auto r = rect_[panel];
+    plate(c, r);
+    tab(c, r, panel, v.page == panel);
+    if (panel == kColOut)
+    {
+        logo(c, 6, 5);
+        char preset[16];
+        const char* name = v.preset >= 0 ? kPresets[v.preset].name : "PRESETS";
+        if (std::strlen(name) > 15)
+            std::snprintf(preset, sizeof preset, "%.10s..%s", name, name+std::strlen(name)-3);
+        else
+            std::snprintf(preset, sizeof preset, "%s", name);
+        key(c, presetBtn_, preset, false, true);
+    }
+    else if (panel == kColOsc || panel == kColNoise)
+    {
+        const bool filter = panel == kColNoise;
+        const double shape = v.v[filter ? kNoiseFiltMode : kOscWave];
+        inset(c, {r.x+8, 6, r.w-16, 72});
+        scope(c, {r.x+20, 20, 65, 32}, filter, shape, v.v[kNoiseFiltFreq], v.v[kNoiseQ]);
+        center(c,r.x+52,59,filter ? "FILTER" : "WAVEFORM",snow);
+        if (!filter)
+        {
+            const char* wave = shape < 0.5 ? "SINE" : shape < 1.5 ? "TRI" : "SAW";
+            c.title(r.x+187-int(std::strlen(wave))*5,24,wave,lime);
+        }
+    }
     for (int i = 0; i < nctl_; ++i)
     {
         const Ctl& k = ctl_[i];
-        if (k.section != panel)
-            continue;
-        const tpl::ParamInfo& p = m_.param(k.id);
+        if (k.section != panel) continue;
+        const auto& p = m_.param(k.id);
         const double value = v.v[k.id];
-        displayText(m_, val, sizeof val, k.id, p, value, m_.bpm());
+        const int cx = k.r.x+k.r.w/2;
+        char val[32];
+        displayText(m_, val, sizeof val, k.id, p, value, v.bpm);
         switch (k.kind)
         {
         case kKnob:
-            knob(c, k.r, normOf(p, value));
-            centered(c, k.r.x + k.r.w / 2, k.r.y + k.r.h + 4, k.label, kInk);
-            centered(c, k.r.x + k.r.w / 2, k.r.y + k.r.h + 13, val, kDim);
-            break;
-        case kHSlider:
-            hslider(c, k.r, normOf(p, value));
-            c.text(k.r.x, k.r.y + k.r.h + 4, k.label, 1, kInk);
-            c.text(k.r.x + k.r.w - textW(val), k.r.y + k.r.h + 4, val, 1, kDim);
-            break;
-        case kVSlider:
-            vslider(c, k.r, normOf(p, value));
-            centered(c, k.r.x + k.r.w / 2, k.r.y + k.r.h + 4, k.label, kInk);
-            centered(c, k.r.x + k.r.w / 2, k.r.y + k.r.h + 13, val, kDim);
-            break;
-        case kButton:
-            button(c, k.r, k.label, std::lround(value) == k.step);
-            break;
-        case kDegree:
-            button(c, k.r, k.label, ((int) std::lround(value) & (1 << k.step)) != 0);
-            break;
-        case kDropdown:
-        {
-            button(c, k.r, "", false);
-            char dd[24];
-            if (k.step >= 3 && value < 0.5) // a snap drop-down that is off
-                std::snprintf(dd, sizeof dd, "%s: OFF", k.label);
-            else if (k.step >= 3) // on: the degrees of its mask
+            if (k.id == kOscWave || k.id == kNoiseFiltMode)
             {
-                const clap_id mask = k.step == 3 ? kSnapOscDeg : kSnapNoiseDeg;
-                char bits[16];
-                text(bits, sizeof bits, m_.param(mask), v.v[mask]);
-                std::snprintf(dd, sizeof dd, "%s: %s", k.label, bits);
+                knob(c, k.r, normOf(p,value), true);
+                center(c, r.x+187, k.id == kOscWave ? 49 : 20, val, aqua);
             }
             else
-                std::snprintf(dd, sizeof dd, "%s: %s", k.label, val);
-            c.text(k.r.x + 6, k.r.y + (k.r.h - 7) / 2, dd, 1, kInk);
-            c.text(k.r.x + k.r.w - 12, k.r.y + (k.r.h - 7) / 2, ">", 1, kDim);
+            {
+                knob(c, k.r, normOf(p,value));
+                const int cy = k.r.y+k.r.h/2;
+                const int labelY = cy + (k.r.w <= 32 ? 18 : k.r.w <= 36 ? 21 : 25);
+                center(c,cx,labelY,k.label,ink);
+                center(c,cx,labelY+10,val,blue);
+            }
+            break;
+        case kHSlider:
+        {
+            fader(c,k.r,normOf(p,value),false);
+            const int y = panel == kColOut ? k.r.y-9 : k.r.y+k.r.h+3;
+            c.text(k.r.x,y,k.label,1,ink);
+            c.text(k.r.x+k.r.w-width(val),y,val,1,blue);
             break;
         }
+        case kVSlider:
+            fader(c,k.r,normOf(p,value),true);
+            center(c,cx,236,k.label,ink);
+            center(c,cx,247,val,blue);
+            break;
+        case kButton:
+            key(c,k.r,k.label,std::lround(value)==k.step);
+            break;
+        case kDegree:
+            key(c,k.r,k.label,((int)std::lround(value) & (1<<k.step))!=0);
+            break;
+        case kDropdown:
+            if (k.step >= 3)
+            {
+                const auto mask = k.step == 3 ? kSnapOscDeg : kSnapNoiseDeg;
+                text(val, sizeof val, m_.param(mask), v.v[mask]);
+                field(c,k.r,k.label,value < 0.5 ? "OFF" : val,value >= 0.5);
+            }
+            else field(c,k.r,k.label,val);
+            break;
         case kToggle:
-            button(c, k.r, k.label, value >= 0.5);
+            key(c,k.r,k.label,value >= 0.5,k.id == kNoiseStereo);
             break;
         }
     }
-    if (panel == kColOut)
-    {
-        char name[24];
-        const int cur = v.preset;
-        upper(name, sizeof name, cur >= 0 ? kPresets[cur].name : "PRESETS", 19);
-        button(c, presetBtn_, name, false);
-    }
-    if (panel == kColOsc)
-        c.text(r.x + 10, r.y + 236, "PITCH MOD", 1, kDim);
+    if (panel == kColOsc) center(c,r.x+42,236,"PITCH MOD",dim);
     if (panel == kColNoise)
-        c.text(r.x + 76, r.y + 236, "ENVELOPE", 1, kDim);
-    if (active)
-        c.outline(r, kFrame, 3);
+    {
+        center(c,r.x+105,236,"ENVELOPE",dim);
+        signature(c,r.x+38,241);
+    }
 }
 
 void MiniScreen::drawBrowse(tpl::Canvas& c, const View& v)
 {
-    char line[40];
-    c.fill(rect_[kBrowse], kSection);
-    c.text(14, 12, "PRESETS", 2, kInk);
-    button(c, closeRect(), "CLOSE", false);
-    for (int i = 0; i < ncat_; ++i)
-    {
-        const tpl::Rect r = catRect(i, ncat_);
-        const bool on = i == v.cat;
-        c.fill(r, on ? kBtnOn : kFace);
-        c.outline(r, on ? kBlue : kRim, on ? 2 : 1);
-        c.text(r.x + 8, r.y + (r.h - 14) / 2, cats_[i].name, 2, kInk);
-    }
+    using namespace mini::panel;
+    plate(c,rect_[kBrowse]);
+    logo(c,10,8);
+    c.title(105,14,"PRESETS",blue);
+    key(c,closeRect(),"CLOSE",false,true);
+    for (int i=0; i<ncat_; ++i)
+        key(c,catRect(i,ncat_),cats_[i].name,i==v.cat,true);
+
     const Cat& cat = cats_[v.cat];
-    for (int k = 0; k < kBrowseRows; ++k)
+    char info[48];
+    std::snprintf(info,sizeof info,"%s    %d - %d / %d",cat.name,v.top+1,
+                  std::min(cat.count,v.top+kBrowseRows),cat.count);
+    c.text(207,15,info,1,ink);
+    for (int k=0; k<kBrowseRows && v.top+k<cat.count; ++k)
     {
-        const int local = v.top + k;
-        if (local >= cat.count)
-            break;
-        const int idx = cat.start + local;
-        const tpl::Rect r = rowRect(k);
-        const bool on = idx == v.preset;
-        c.fill(r, on ? kBtnOn : (k & 1 ? kSection : kFace));
-        c.outline(r, on ? kBlue : kSectionLine, 1);
-        c.text(r.x + 8, r.y + (r.h - 14) / 2, kPresets[idx].name, 2, kInk);
+        const int idx=cat.start+v.top+k;
+        listRow(c,rowRect(k),kPresets[idx].name,idx==v.preset,idx);
     }
-    button(c, upRect(), "UP", false);
-    button(c, downRect(), "DOWN", false);
-    std::snprintf(line, sizeof line, "%d-%d / %d", v.top + 1, std::min(cat.count, v.top + kBrowseRows), cat.count);
-    c.text(184, 14, line, 1, kDim);
+    for (auto r : {upRect(),downRect()})
+    {
+        inset(c,r);
+        arrow(c,r.x+r.w/2,r.y+r.h/2,r.y==upRect().y,lime);
+    }
 }
 
 // ---- The drop-down menus (key, scale, snap) -----------------------------------------------------------------------
@@ -1166,20 +1136,14 @@ tpl::Rect popupRowRect(const tpl::Rect& menu, int i, int rowH)
     return {menu.x + 4, menu.y + 4 + i * rowH, menu.w - 8, rowH - 2};
 }
 
-void popupRow(tpl::Canvas& c, const tpl::Rect& r, const char* label, bool on)
-{
-    c.fill(r, on ? kBtnOn : kFace);
-    c.outline(r, on ? kBlue : kSectionLine, on ? 2 : 1);
-    c.text(r.x + 8, r.y + (r.h - 7) / 2, label, 1, kInk);
-}
 } // namespace
 
 void MiniScreen::drawPopup(tpl::Canvas& c, const View& v)
 {
     const int rows = popupRows(popup_), rowH = popupRowH(popup_);
     const tpl::Rect menu = popupRect(rows, rowH);
-    c.fill(menu, kSection);
-    c.outline(menu, kInk, 2);
+    panel::plate(c, menu);
+    c.outline(menu, panel::night, 2);
     char label[24];
     for (int i = 0; i < rows; ++i)
     {
@@ -1220,7 +1184,7 @@ void MiniScreen::drawPopup(tpl::Canvas& c, const View& v)
                 on = (m & (1 << (i - 2))) != 0;
             }
         }
-        popupRow(c, popupRowRect(menu, i, rowH), label, on);
+        panel::listRow(c, popupRowRect(menu, i, rowH), label, on);
     }
 }
 
@@ -1312,7 +1276,7 @@ bool MiniScreen::touchBrowse(int32_t phase, int32_t x, int32_t y)
 
 bool MiniScreen::touch(int32_t phase, int32_t x, int32_t y)
 {
-    // A tap on a section selects it (red frame, the host's encoders follow). A drag that starts on a control sets that
+    // A tap on a section selects it (lit tab, the host's encoders follow). A drag that starts on a control sets that
     // parameter until the finger lifts, even if it leaves the control; it is one gesture, so the host records one move
     // (SPEC 6).
     using G = tpl::PluginBase::Gesture;
@@ -1411,8 +1375,12 @@ bool MiniScreen::selectorTurn(int32_t delta)
     const int dir = delta > 0 ? 1 : -1;
     if (browse_)
     {
+        const auto& cat = cats_[bcat_];
         int idx = m_.currentPreset();
-        idx = idx < 0 ? cats_[bcat_].start : std::min((int) kPresetCount - 1, std::max(0, idx + dir));
+        if (idx < cat.start || idx >= cat.start + cat.count)
+            idx = cat.start + btop_;
+        else
+            idx = std::clamp(idx + dir, 0, (int) kPresetCount - 1);
         showPreset(idx);
         m_.loadPreset(kPresets[idx].key);
         m_.screenChanged();
@@ -1437,6 +1405,7 @@ MiniScreen& screenOf(const void* plugin)
 
 bool preferredSize(const void*, uint16_t* w, uint16_t* h)
 {
+    if (!w || !h) return false;
     *w = SIXTEEN_SCREEN_DEFAULT_WIDTH;
     *h = SIXTEEN_SCREEN_DEFAULT_HEIGHT;
     return true;
@@ -1446,7 +1415,7 @@ void close2(const void* p) { screenOf(p).close(); }
 uint32_t render2(const void* p, const sixteen_screen_surface_t* s, bool full, sixteen_screen_rect_t* dirty,
                  uint32_t max)
 {
-    if (!p || !s || !s->pixels)
+    if (!p || !s || !s->pixels || s->stride < s->width || (!dirty && max))
         return 0;
     tpl::Canvas c(s->pixels, s->width, s->height, s->stride);
     return screenOf(p).paint(c, full, dirty, max);
@@ -1458,7 +1427,7 @@ bool turn2(const void* p, int32_t delta) { return screenOf(p).selectorTurn(delta
 void open1(const void* p) { screenOf(p).open(SIXTEEN_SCREEN_V1_WIDTH, SIXTEEN_SCREEN_V1_HEIGHT); }
 bool render1(const void* p, const sixteen_screen_surface_v1_t* s, bool full)
 {
-    if (!p || !s || !s->pixels)
+    if (!p || !s || !s->pixels || s->stride < s->width)
         return false;
     tpl::Canvas c(s->pixels, s->width, s->height, s->stride);
     sixteen_screen_rect_t dirty[SIXTEEN_SCREEN_MAX_DIRTY];
