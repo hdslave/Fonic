@@ -391,10 +391,10 @@ class Mini final : public tpl::PluginBase
         const auto v = [this](clap_id id) { return value(id); };
         q.oscWave = (float) v(kOscWave);
         q.oscFreqHz = rFreqF((float) v(kOscFreq));
-        const int key = (int) std::lround(v(kSnapKey)), mode = (int) std::lround(v(kSnapMode));
+        const int key = (int) v(kSnapKey), mode = (int) v(kSnapMode); // stepped params are already integral (clamp rounds them)
         if (v(kSnapOsc) >= 0.5)
-            q.oscFreqHz = (float) snapFrequency(q.oscFreqHz, key, mode, (int) std::lround(v(kSnapOscDeg)));
-        q.pitchModShape = (int) std::lround(v(kPitchModShape));
+            q.oscFreqHz = (float) snapFrequency(q.oscFreqHz, key, mode, (int) v(kSnapOscDeg));
+        q.pitchModShape = (int) v(kPitchModShape);
         q.pitchModAmt = (float) rModAmt(v(kPitchModAmt));
         q.pitchModRate = rRateF((float) v(kPitchModRate));
         q.oscAttackMs = rAttackF((float) v(kOscAttack));
@@ -402,9 +402,9 @@ class Mini final : public tpl::PluginBase
         q.noiseFiltMode = (float) v(kNoiseFiltMode);
         q.noiseFiltFreq = rFreqF((float) v(kNoiseFiltFreq));
         if (v(kSnapNoise) >= 0.5)
-            q.noiseFiltFreq = (float) snapFrequency(q.noiseFiltFreq, key, mode, (int) std::lround(v(kSnapNoiseDeg)));
+            q.noiseFiltFreq = (float) snapFrequency(q.noiseFiltFreq, key, mode, (int) v(kSnapNoiseDeg));
         q.noiseQ = rQF((float) v(kNoiseQ));
-        q.noiseEnvShape = (int) std::lround(v(kNoiseEnvShape));
+        q.noiseEnvShape = (int) v(kNoiseEnvShape);
         q.noiseAttackMs = rAttackF((float) v(kNoiseAttack));
         q.noiseDecayMs = rNoiseDecayF((float) v(kNoiseDecay));
         q.noiseStereo = v(kNoiseStereo) >= 0.5;
