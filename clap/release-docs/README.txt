@@ -1,9 +1,18 @@
-Minitonic 0.1.14
+Minitonic 0.1.15
 ================
 
 A CLAP drum instrument for the SP-16: a Microtonic-style drum voice with a sine/triangle/saw oscillator, pitched
 sweep or random pitch modulation, a noise source through a resonant filter, distortion and EQ. One voice, the last
 note retriggers it; key 60 (middle C) plays the pitch set on OSC Freq.
+
+Distortion and pan in 0.1.15
+----------------------------
+
+Turning Distort down to 1% during a hit now reaches the same dry signal
+as starting at that setting. The voice picks the distortion mode when
+the control changes. Pan edits keep the original control timing while
+skipping unrelated level and stereo-width calculations. The Fonic
+screen, saved parameters and 430 factory sounds are unchanged.
 
 Live pitch control in 0.1.14
 ----------------------------

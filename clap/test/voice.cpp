@@ -249,6 +249,37 @@ void randomPitchTail()
     check(error == 0, "random pitch history after oscillator ends", error);
 }
 
+void liveDistortionBypass()
+{
+    // One percent is the upper end of the dry range. Turning down
+    // from a driven hit must eventually give the same dry samples.
+    for (int rate : {44100, 48000, 96000, 192000})
+    {
+        const auto response = [&](float start, int block) {
+            DrumVoice v;
+            v.prepare(rate);
+            Params p;
+            p.oscFreqHz = 430;
+            p.oscDecayMs = 5000;
+            p.mix = 0;
+            p.distort = start;
+            hit(v, p, 19);
+            p.distort = 0.01f;
+            v.setParams(p);
+            float l[64], r[64];
+            for (int i = 0; i < rate / 5; i += block)
+                v.process(l, r, std::min(block, rate / 5 - i));
+            v.process(l, r, 64);
+            return Samples(l, l + 64);
+        };
+        const auto live = response(0.7f, 37);
+        const double error = difference(live, response(0.0f, 64));
+        check(error == 0 && *std::max_element(live.begin(), live.end()) > 0.05f,
+              "live distortion reaches bypass", error);
+        check(difference(live, response(0.7f, 64)) == 0, "live distortion split at frame 37", rate);
+    }
+}
+
 void liveEqThreshold()
 {
     // Approaching the first active gain from bypass should reach the
@@ -656,6 +687,50 @@ void panLaw()
     check(std::fabs(ref) > 0.01 && error < 3e-7, "equal-power pan", error);
 }
 
+void panAutomation()
+{
+    // Exercise a pan edit on the trigger, during a tick and across
+    // full parameter updates. Compare the dedicated path with setParams.
+    const auto render = [](bool dedicated, int block) {
+        DrumVoice v;
+        v.prepare(44100);
+        Params p;
+        p.oscDecayMs = p.noiseDecayMs = 2000;
+        p.noiseStereo = true;
+        p.eqGainDb = 3;
+        p.distort = 0.4f;
+        v.setParams(p);
+        Samples channels(4096);
+        int pos = 0;
+        for (int end : {7, 64, 179, 200, 456, 741, 816, 1246, 2048})
+        {
+            if (pos == 0 || pos == 741) v.noteOn(60, 0.82f);
+            if (pos == 179 || pos == 816)
+            {
+                p.levelDb -= 4;
+                p.noiseStereo = !p.noiseStereo;
+                v.setParams(p);
+            }
+            p.pan = -0.75f * p.pan + 0.45f;
+            if (dedicated) v.setPan(p.pan);
+            else v.setParams(p);
+            while (pos < end)
+            {
+                const int n = std::min(end - pos, block);
+                v.process(channels.data() + pos, channels.data() + 2048 + pos, n);
+                pos += n;
+            }
+        }
+        return channels;
+    };
+    const auto ref = render(false, 64);
+    for (int block : {1, 7, 37, 64, 111})
+    {
+        const double error = difference(ref, render(true, block));
+        check(error == 0, "pan automation matches full control updates", error);
+    }
+}
+
 void balanceEndpoints()
 {
     // Keep the oscillator alive after a short noise burst. Once the
@@ -774,6 +849,7 @@ int main()
     randomPitchTail();
     bassEq();
     liveEqThreshold();
+    liveDistortionBypass();
     filterTransitions();
     noteRatios();
     mixReveal();
@@ -782,6 +858,7 @@ int main()
     stereoChanges();
     sineCrossings();
     balanceEndpoints();
+    panAutomation();
 #if defined(__arm__) && defined(__ARM_NEON)
     oscillatorPaths();
 #endif

@@ -6,7 +6,7 @@
 #   The unit: cmake -S clap -B clap/build-unit -DCMAKE_TOOLCHAIN_FILE=cmake/sp16plugins-unit.cmake && cmake --build clap/build-unit
 #   Smoke test (desktop): ctest --test-dir clap/build -C Release
 cmake_minimum_required(VERSION 3.16)
-project(minitonic_clap VERSION 0.1.14 LANGUAGES C CXX)
+project(minitonic_clap VERSION 0.1.15 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

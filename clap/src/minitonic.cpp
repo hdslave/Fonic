@@ -175,7 +175,7 @@ const char* const kFeatures[] = {CLAP_PLUGIN_FEATURE_INSTRUMENT, CLAP_PLUGIN_FEA
 
 // The id never changes once released: projects store it (SPEC 1, Format and binary).
 const clap_plugin_descriptor_t kDescriptor = {CLAP_VERSION_INIT, "io.github.minitonic.minitonic", "Minitonic",
-                                              "Minitonic", "", "", "", "0.1.14",
+                                              "Minitonic", "", "", "", "0.1.15",
                                               "Microtonic-style drum voice: oscillator, noise, distortion, EQ",
                                               kFeatures};
 

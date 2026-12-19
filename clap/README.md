@@ -24,7 +24,35 @@ sp16plugins repo inside the same image. Copy the .clap into the container first:
 fails with EOVERFLOW under qemu-arm, which the checker reports as "no such file or bundle binary".
 
     docker run --rm -v "%CD%":/repo -v <sp16plugins>:/sp16 sp16plugins-toolchain sh -c "cp /repo/clap/build-unit/minitonic.clap /tmp/ && qemu-arm -L /opt/sp16/sysroot /sp16/build-unit/conformance/sp16plugins-check --unit -j 3 --timeout 1800 /tmp/minitonic.clap"
-    docker run --rm -v "%CD%":/repo sp16plugins-toolchain sh -c "cp /repo/clap/build-unit/minitonic.clap /tmp/ && cp -r /repo/clap/release-docs /tmp/docs && cd /tmp && bash /repo/clap/package.sh --name Minitonic /tmp/minitonic.clap /tmp/docs /tmp/minitonic-0.1.14.zip && cp /tmp/minitonic-0.1.14.zip /repo/clap/"
+    docker run --rm -v "%CD%":/repo sp16plugins-toolchain sh -c "cp /repo/clap/build-unit/minitonic.clap /tmp/ && cp -r /repo/clap/release-docs /tmp/docs && cd /tmp && bash /repo/clap/package.sh --name Minitonic /tmp/minitonic.clap /tmp/docs /tmp/minitonic-0.1.15.zip && cp /tmp/minitonic-0.1.15.zip /repo/clap/"
+
+## Distortion and pan in 0.1.15
+
+Turning Distort down to 1% during a hit now reaches the same dry signal
+as starting at that setting. The voice picks the distortion mode when
+the control changes. Pan edits keep the original control timing while
+skipping unrelated level and stereo-width calculations. The Fonic
+screen, saved parameters and 430 factory sounds are unchanged.
+
+On the Cortex-A9 QEMU fixture at 44.1 kHz and 64 frames, all 54,197
+factory callbacks used fewer guest instructions. The bank total fell
+from 728,591,442 to 719,862,617 and the highest call from 54,801 to
+54,601. Across 30 playback and automation scenes the peak fell from
+50,281 to 49,865. These counts exclude the host outside the callback.
+
+Continuous pan automation gave the same results with short and long
+guest stacks. The first callback used 31,039 instructions, down from
+31,076. In blocks 0–47 the modeled L1 data misses fell from 232 to 223
+and first instruction fetches from 650 to 633, with zero repeat fetches
+on either build. Block 128 used 111 distinct data lines instead of 113.
+Blocks 48–1,200 had zero misses in both caches and their peak fell from
+37,902 to 37,579 instructions. Each cache models 32 KiB with 32-byte
+lines, four ways and LRU replacement. Device timing remains unmeasured.
+
+ARM CLAP files used for this comparison, identified by SHA-256
+
+- 0.1.14 `d83619e386b67b1b59e2939066a05a784ff8f69b63b607b2d955141f1dfb8597`
+- 0.1.15 `dff3bc96566d0c1bf2046ceff86d27d9e76ea9249a9382f61234edadbe863885`
 
 ## Live pitch control in 0.1.14
 

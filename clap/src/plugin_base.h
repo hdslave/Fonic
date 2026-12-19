@@ -25,14 +25,20 @@ namespace tpl
 {
 
 // One parameter, as the host sees it. Projects and presets store the id: never change or reuse one.
-struct ParamInfo
+// Keep the ID, flags and bounds used by automation in one A9 cache
+// line. Host queries and the editor also use the following text fields.
+struct alignas(32) ParamInfo
 {
     clap_id id;
-    const char* name;
+    uint32_t flags;
     double min, max, def;
-    uint32_t flags;                                         // CLAP_PARAM_IS_AUTOMATABLE, CLAP_PARAM_IS_STEPPED, ...
+    const char* name;
     void (*toText)(double value, char* out, uint32_t size); // how the host shows a value; null: a plain number
     bool (*fromText)(const char* text, double* value);      // what the user typed; null: a plain number
+
+    constexpr ParamInfo(clap_id id, const char* name, double min, double max, double def, uint32_t flags,
+                        decltype(toText) toText, decltype(fromText) fromText)
+        : id(id), flags(flags), min(min), max(max), def(def), name(name), toText(toText), fromText(fromText) {}
 };
 
 // One remote-controls page: up to eight parameter ids (CLAP_INVALID_ID for an empty slot). Slots 1 to 6 are the six

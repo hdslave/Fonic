@@ -191,55 +191,11 @@ public:
             ctlPhase = active ? (ctlPhase + numSamples) & (controlBlockSize - 1) : 0;
             return rendered;
         }
-        int done = 0;
-        while (done < numSamples)
-        {
-            if (ctlPhase == 0 && (firstTick || liveEdit))
-            {
-                if (firstTick || ! panOnly)
-                {
-                    const bool movingLevel = ! firstTick && sLevel != controlKey.level;
-                    const float before = levelGain;
-                    prepareControlBlock();
-                    levelFrom = movingLevel ? before : levelGain;
-                }
-                else if (sPan != controlKey.pan)
-                {
-                    designPan();
-                    controlKey.pan = sPan;
-                    gainL = levelGain * panLGain;
-                    gainR = levelGain * panRGain;
-                }
-                firstTick = false;
-            }
-            // With no edit in flight, two ticks share the same coefficients.
-            // Still keep the grid so the next event lands on its original tick.
-            const int limit = liveEdit ? controlBlockSize - ctlPhase : renderCapacity;
-            int n = jminLocal (numSamples - done, limit);
-            // End the span exactly where the fade completes so even a
-            // split host block consumes the same right-channel noise draws.
-            const int target = params.noiseStereo ? stereoRamp : 0;
-            if (stereoWidth != target)
-                n = jminLocal (n, std::abs (target - stereoWidth));
-            const int rendered = levelFrom != levelGain
-                ? renderLevelRamp (outL + done, outR + done, n)
-                : renderBlock (outL + done, outR + done, n);
-            done += n;
-            ctlPhase = (ctlPhase + n) & (controlBlockSize - 1);
-            if (! active) // voice ended inside this segment: idle state is canonical from here
-            {
-                std::fill (outL + done, outL + numSamples, 0.0f);
-                std::fill (outR + done, outR + numSamples, 0.0f);
-                ctlPhase = 0;
-                return done - n + rendered;
-            }
-            if (ctlPhase == 0 && liveEdit)
-            {
-                if (panOnly) smoothBalance (sPan, params.pan, smoothCoefBlock);
-                else advanceControlTick();
-            }
-        }
-        return numSamples;
+        // Pan alone leaves the level and stereo width at their
+        // note-on values. Keep the same tick grid for the next edit.
+        if (liveEdit && panOnly && ! firstTick)
+            return processSpans<true> (outL, outR, numSamples);
+        return processSpans<false> (outL, outR, numSamples);
     }
 
     float getTailSeconds() const
@@ -921,13 +877,18 @@ private:
 
     void updateDistortion (float amount)
     {
-        distAmount = clampLocal (amount, 0.0f, 1.0f);
+        const float distAmount = clampLocal (amount, 0.0f, 1.0f);
+        if (distAmount <= 0.01f)
+        {
+            driveMode = DriveMode::dry;
+            return;
+        }
         const float a3 = distAmount * distAmount * distAmount;
         distDrive = 170.0f * a3;
-        distStrong = distDrive >= 1.0f;
-        if (distStrong)
+        driveMode = distDrive >= 1.0f ? DriveMode::strong : DriveMode::light;
+        if (driveMode == DriveMode::strong)
             distOutCorr = (8.0f / 11.0f) + (3.0f / 11.0f) / distDrive;
-        else if (distAmount > 0.01f) // drive > 0 here
+        else
         {
             distGain = 1.0f - distDrive * (1.0f / 30.0f);
             distClipLimit = (1.0f + std::sqrt ((distDrive + 3.0f) / distDrive)) * (1.0f / 3.0f);
@@ -937,7 +898,7 @@ private:
 
     float applyDistortion (float x) const
     {
-        if (distAmount <= 0.01f)
+        if (driveMode == DriveMode::dry)
             return x;
 
         // The original shapes an approximately unity-level oscillator before the
@@ -949,7 +910,7 @@ private:
         const float drive = distDrive;
         float shaped;
 
-        if (! distStrong)
+        if (driveMode == DriveMode::light)
         {
             const float xc = clampLocal (in - (1.0f / 3.0f), -distClipLimit, distClipLimit);
             shaped = (xc * (drive * (std::fabs (xc) - xc * xc) + 1.0f) - distDcBias) * distGain;
@@ -1548,26 +1509,26 @@ private:
         int i = segments.start[(int) (lf * 4.0f) - 32];
         if (lf > knots[i + 1]) ++i;
 
-        // Each row of eight floats fits in one ARM cache line. Pad the last
-        // interval with a unit width and zero slope for clamped input.
+        // Keep a gain and its slope together. One 32-byte line
+        // covers four intervals. The last interval has unit width.
         struct Curve
         {
-            float value[8], delta[8];
+            struct { float value, delta; } points[8];
         };
         static constexpr auto curve = [] (const float* values, float last = 0.0f) {
             Curve result {};
             for (int k = 0; k < 8; ++k)
             {
-                result.value[k] = values[k];
-                if (k < 7) result.delta[k] = values[k + 1] - values[k];
+                result.points[k].value = values[k];
+                if (k < 7) result.points[k].delta = values[k + 1] - values[k];
             }
-            result.delta[7] = last;
+            result.points[7].delta = last;
             return result;
         };
         alignas (32) static constexpr Curve curves[] = { curve (sineDb), curve (triDb), curve (sawDb) };
         alignas (32) static constexpr auto span = curve (knots, 1.0f);
-        const float t = std::max (lf - knots[i], 0.0f) / span.delta[i];
-        const auto lookup = [=](const Curve& c) { return c.value[i] + c.delta[i] * t; };
+        const float t = std::max (lf - knots[i], 0.0f) / span.points[i].delta;
+        const auto lookup = [=](const Curve& c) { return c.points[i].value + c.points[i].delta * t; };
 #if defined(__arm__) && !defined(__ARM_FEATURE_FMA)
         // ARMv7 VFPv3 rounds both products separately.
         float db = lookup (curves[primaryCurve]);
@@ -1616,7 +1577,11 @@ private:
         smoothBlock (sCutoff, params.noiseFiltFreq, coef);
         smoothBlock (sQ, params.noiseQ, coef);
         smoothBalance (sMix, params.mix, coef);
+        // A glide down to 1% can stall just above the bypass
+        // threshold. Take the final step when the float stops moving.
+        const float oldDist = sDist;
         smoothBlock (sDist, params.distort, coef);
+        if (sDist == oldDist) sDist = params.distort;
         smoothBlock (sEqFreq, params.eqFreq, coef);
         // Landing just below the half-dB threshold would leave the
         // equalizer bypassed indefinitely after a live edit.
@@ -1781,6 +1746,62 @@ private:
         }
     }
 
+    // A full parameter update cancels pan-only processing for the
+    // rest of the hit, including any pending gain or width ramp.
+    template <bool balanceOnly>
+    int processSpans (float* outL, float* outR, int numSamples)
+    {
+        int done = 0;
+        while (done < numSamples)
+        {
+            if (ctlPhase == 0 && (balanceOnly || firstTick || liveEdit))
+            {
+                if constexpr (! balanceOnly)
+                {
+                    const bool movingLevel = ! firstTick && sLevel != controlKey.level;
+                    const float before = levelGain;
+                    prepareControlBlock();
+                    levelFrom = movingLevel ? before : levelGain;
+                }
+                else if (sPan != controlKey.pan)
+                {
+                    designPan();
+                    controlKey.pan = sPan;
+                    gainL = levelGain * panLGain;
+                    gainR = levelGain * panRGain;
+                }
+                if constexpr (! balanceOnly) firstTick = false;
+            }
+            // With no edit in flight, two ticks share the same coefficients.
+            // Still keep the grid so the next event lands on its original tick.
+            const int limit = balanceOnly || liveEdit ? controlBlockSize - ctlPhase : renderCapacity;
+            int n = jminLocal (numSamples - done, limit);
+            // End the span exactly where the fade completes so even a
+            // split host block consumes the same right-channel noise draws.
+            const int target = params.noiseStereo ? stereoRamp : 0;
+            if (! balanceOnly && stereoWidth != target)
+                n = jminLocal (n, std::abs (target - stereoWidth));
+            const int rendered = ! balanceOnly && levelFrom != levelGain
+                ? renderLevelRamp (outL + done, outR + done, n)
+                : renderBlock (outL + done, outR + done, n);
+            done += n;
+            ctlPhase = (ctlPhase + n) & (controlBlockSize - 1);
+            if (! active) // voice ended inside this segment: idle state is canonical from here
+            {
+                std::fill (outL + done, outL + numSamples, 0.0f);
+                std::fill (outR + done, outR + numSamples, 0.0f);
+                ctlPhase = 0;
+                return done - n + rendered;
+            }
+            if (ctlPhase == 0 && (balanceOnly || liveEdit))
+            {
+                if constexpr (balanceOnly) smoothBalance (sPan, params.pan, smoothCoefBlock);
+                else advanceControlTick();
+            }
+        }
+        return numSamples;
+    }
+
     // Interpolate only an actual live level edit. A trigger always starts
     // at full target gain. Use the tick phase across host event splits.
     int renderLevelRamp (float* outL, float* outR, int n)
@@ -1900,9 +1921,9 @@ private:
             // when an oscillator tail continues to the end of this span.
             if (! changingWidth && noiseCount >= 4 && neonMode())
             {
-                if (distAmount <= 0.01f)
+                if (driveMode == DriveMode::dry)
                     mixStereo<false, false> (outL, outR, noiseCount, oscillator, noiseGain);
-                else if (distStrong)
+                else if (driveMode == DriveMode::strong)
                     mixStereo<true, true> (outL, outR, noiseCount, oscillator, noiseGain);
                 else
                     mixStereo<true, false> (outL, outR, noiseCount, oscillator, noiseGain);
@@ -2034,9 +2055,10 @@ private:
     float mfA1 = 1.0f, mfA2 = 0.0f, mfA3 = 0.0f;
     float mfZ1 = 0.0f, mfZ2 = 0.0f;
     float distOutCorr = 1.0f;
-    float distAmount = 0.0f, distDrive = 0.0f, distGain = 1.0f;
+    float distDrive = 0.0f, distGain = 1.0f;
     float distClipLimit = 0.0f, distDcBias = 0.0f;
-    bool distStrong = false;
+    enum class DriveMode : uint8_t { dry, light, strong };
+    DriveMode driveMode = DriveMode::dry;
 
     float modAmtTarget = 0.0f;
     float oscGain = 0.0f, noiseScale = 0.0f, gainL = 1.0f, gainR = 1.0f;
