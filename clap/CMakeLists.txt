@@ -45,6 +45,15 @@ if(NOT WIN32)
   target_link_libraries(mini_preview PRIVATE m)
 endif()
 
+# pass-3 regression: refused screen-report pushes must not lose/unpair gestures
+add_executable(mini_pass3 test/pass3.cpp ${MINI_SOURCES})
+target_include_directories(mini_pass3 SYSTEM PRIVATE "${CLAP_INCLUDE_DIR}")
+target_include_directories(mini_pass3 PRIVATE "${SP16PLUGINS_INCLUDE_DIR}" ../Source src)
+if(NOT WIN32)
+  target_link_libraries(mini_pass3 PRIVATE m)
+endif()
+add_test(NAME mini_pass3 COMMAND mini_pass3)
+
 # scratch snap-DSP probe
 add_executable(mini_snaptest test/snaptest.cpp ${MINI_SOURCES})
 target_include_directories(mini_snaptest SYSTEM PRIVATE "${CLAP_INCLUDE_DIR}")

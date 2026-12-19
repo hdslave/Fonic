@@ -134,22 +134,27 @@ class PluginBase
 
   private:
     void syncParams();                                    // [audio] picks up values the main thread set
-    void sendScreenEdits(const clap_output_events_t* out); // [audio] reports the screen's edits to the host
+    bool sendScreenEdits(const clap_output_events_t* out); // [audio] reports the screen's edits; false if refused
     void setFromHost(uint32_t index, double value);
     double clamp(uint32_t index, double value) const;
     bool saveState(const clap_ostream_t* stream) const;
     bool loadState(const clap_istream_t* stream);
 
     // The screen's edits on their way to the host: a single-producer (main), single-consumer (audio) ring.
+    // One slot per CLAP output event: a partial drain resumes at the first unaccepted event, so a refused
+    // BEGIN/VALUE/END is never lost and gestures stay paired.
     struct ScreenEdit
     {
-        clap_id id;
         double value;
-        Gesture gesture;
+        uint32_t patch;
+        uint16_t type;
+        uint8_t index;
     };
     static constexpr uint32_t kQueueSize = 256;
     ScreenEdit queue_[kQueueSize];
     std::atomic<uint32_t> queueWrite_{0}, queueRead_{0};
+    std::atomic<uint32_t> patch_{0};
+    bool sentBegin_[kMaxParams]{}; // consumer only, including across partial drains
 
     const PluginDef& def_;
     std::atomic<double> values_[kMaxParams];
