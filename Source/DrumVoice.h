@@ -1141,7 +1141,8 @@ private:
                 const float modSig = processPitchMod();
 
                 const float pitchSemitones = modAmt * modVelGain * modSig;
-                const float pitchMult = fastExp2 (pitchSemitones * (1.0f / 12.0f));
+                // Silent modulation -> multiplier is exactly 1 (no exp2 needed; identical bits).
+                const float pitchMult = pitchSemitones == 0.0f ? 1.0f : fastExp2 (pitchSemitones * (1.0f / 12.0f));
                 // measured against original: sine peaks at 0.303 full-scale with level 0;
                 // triangle/saw are RMS-matched to the sine in the original, noise is scaled separately
                 const float oscPart = processOscillator (freq * noteTranspose * pitchMult) * oscEnvV * oscVelGain * oscGain;
