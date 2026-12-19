@@ -58,6 +58,15 @@ double rQ(double x) { return 0.1 * std::pow(100000.0, x); }
 double rNoiseDecay(double x) { return 6.6667 + (10000.0 - 6.6667) * std::pow(x, 1.0 / 0.3); }
 double rLevel(double x) { return x <= 0.0 ? -60.0 : std::fmin(10.0, 60.0 * x - 49.0 - 1.0 / x); } // dB
 
+// Audio-thread mapping: same curves in float via exp2/log2 identities (~1e-4 relative
+// moves a frequency by <0.2 cents; the double r* above remain for value-to-text).
+float rFreqF(float x) { return 20.0f * std::exp2 (x * 9.96578428f); }                    // 20 * 1000^x, log2(1000)
+float rAttackF(float x) { return x <= 0.0f ? 0.0f : x * std::exp2 (((12.0f * x - 7.0f) / 5.0f) * 3.32192809f) * 1000.0f; } // log2(10)
+float rDecayF(float x) { return std::exp2 ((3.0f * x + 1.0f) * 3.32192809f); }
+float rQF(float x) { return 0.1f * std::exp2 (x * 16.60964047f); }                       // log2(100000)
+float rRateF(float x) { return x <= 0.0f ? 0.0f : 20000.0f * std::exp2 (std::log2 (x) * (1.0f / 0.3f)); }
+float rNoiseDecayF(float x) { return x <= 0.0f ? 6.6667f : 6.6667f + (10000.0f - 6.6667f) * std::exp2 (std::log2 (x) * (1.0f / 0.3f)); }
+
 template <double (*F)(double)> void hzText(double v, char* o, uint32_t n)
 {
     const double f = F(v);
@@ -379,26 +388,26 @@ class Mini final : public tpl::PluginBase
         DrumVoice::Params q;
         const auto v = [this](clap_id id) { return value(id); };
         q.oscWave = (float) v(kOscWave);
-        q.oscFreqHz = (float) rFreq(v(kOscFreq));
+        q.oscFreqHz = rFreqF((float) v(kOscFreq));
         const int key = (int) std::lround(v(kSnapKey)), mode = (int) std::lround(v(kSnapMode));
         if (v(kSnapOsc) >= 0.5)
             q.oscFreqHz = (float) snapFrequency(q.oscFreqHz, key, mode, (int) std::lround(v(kSnapOscDeg)));
         q.pitchModShape = (int) std::lround(v(kPitchModShape));
         q.pitchModAmt = (float) rModAmt(v(kPitchModAmt));
-        q.pitchModRate = (float) rRate(v(kPitchModRate));
-        q.oscAttackMs = (float) rAttack(v(kOscAttack));
-        q.oscDecayMs = (float) rDecay(v(kOscDecay));
+        q.pitchModRate = rRateF((float) v(kPitchModRate));
+        q.oscAttackMs = rAttackF((float) v(kOscAttack));
+        q.oscDecayMs = rDecayF((float) v(kOscDecay));
         q.noiseFiltMode = (float) v(kNoiseFiltMode);
-        q.noiseFiltFreq = (float) rFreq(v(kNoiseFiltFreq));
+        q.noiseFiltFreq = rFreqF((float) v(kNoiseFiltFreq));
         if (v(kSnapNoise) >= 0.5)
             q.noiseFiltFreq = (float) snapFrequency(q.noiseFiltFreq, key, mode, (int) std::lround(v(kSnapNoiseDeg)));
-        q.noiseQ = (float) rQ(v(kNoiseQ));
+        q.noiseQ = rQF((float) v(kNoiseQ));
         q.noiseEnvShape = (int) std::lround(v(kNoiseEnvShape));
-        q.noiseAttackMs = (float) rAttack(v(kNoiseAttack));
-        q.noiseDecayMs = (float) rNoiseDecay(v(kNoiseDecay));
+        q.noiseAttackMs = rAttackF((float) v(kNoiseAttack));
+        q.noiseDecayMs = rNoiseDecayF((float) v(kNoiseDecay));
         q.noiseStereo = v(kNoiseStereo) >= 0.5;
         q.mix = (float) v(kMix);
-        q.eqFreq = (float) rFreq(v(kEqFreq));
+        q.eqFreq = rFreqF((float) v(kEqFreq));
         q.eqGainDb = (float) v(kEqGain);
         q.distort = (float) v(kDistort);
         q.levelDb = (float) rLevel(v(kLevel));
