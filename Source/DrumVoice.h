@@ -1041,13 +1041,29 @@ private:
             oscPhase = pd >= 1.0 ? pd - 1.0 : pd;
         }
 
-        const float lf = fastLog2 (clampLocal (f, 300.0f, 20000.0f));
-        float compDb = 0.0f;
-        if (wSine > 0.0f) compDb += wSine * oscillatorFundamentalCompDb (0, lf);
-        if (wTri > 0.0f)  compDb += wTri * oscillatorFundamentalCompDb (1, lf);
-        if (wSaw > 0.0f)  compDb += wSaw * oscillatorFundamentalCompDb (2, lf);
-        return (sineAvg + sum * (1.0f / (float) oversample)) * fastExp2 (compDb * 0.16609640f)
-             * (1.0f - x * x * (3.0f - 2.0f * x));
+        // Fundamental-compensation gain and Nyquist fade factor are pure functions of f:
+        // cache the pair keyed on exact f equality (a hit reuses the identical computed
+        // floats, so output is bit-identical; settled pitches hit every sample).
+        float compGain, fadeFactor;
+        if (f == compCacheF)
+        {
+            compGain = compCacheGain;
+            fadeFactor = compCacheFade;
+        }
+        else
+        {
+            const float lf = fastLog2 (clampLocal (f, 300.0f, 20000.0f));
+            float compDb = 0.0f;
+            if (wSine > 0.0f) compDb += wSine * oscillatorFundamentalCompDb (0, lf);
+            if (wTri > 0.0f)  compDb += wTri * oscillatorFundamentalCompDb (1, lf);
+            if (wSaw > 0.0f)  compDb += wSaw * oscillatorFundamentalCompDb (2, lf);
+            compGain = fastExp2 (compDb * 0.16609640f);
+            fadeFactor = 1.0f - x * x * (3.0f - 2.0f * x);
+            compCacheF = f;
+            compCacheGain = compGain;
+            compCacheFade = fadeFactor;
+        }
+        return (sineAvg + sum * (1.0f / (float) oversample)) * compGain * fadeFactor;
     }
 
     // Fundamental-level correction in dB, interpolated over log2(frequency) between the measured points.
@@ -1197,6 +1213,7 @@ private:
     float noteTranspose = 1.0f;
     float invSrOversample = 1.0f / (44100.0f * 8.0f);
     float fadeStart = 21168.0f, fadeDenom = 0.0f; // set in prepare()
+    float compCacheF = -1.0f, compCacheGain = 1.0f, compCacheFade = 1.0f; // keyed on exact f == -1 never (f>=0)
     double invSrOversampleD = 1.0 / (44100.0 * 8.0);
     float smoothCoefBlock = 0.01f;
     int ctlPhase = 0; // samples into the current control tick; 0 at noteOn/reset/idle
