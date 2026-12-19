@@ -661,11 +661,17 @@ private:
         // TPT (Zavalishin) state-variable filter: LP/BP/HP are simultaneous outputs,
         // which makes the filter-mode morph a simple weighted mix of the three.
         // Its magnitude responses match the RBJ shapes at the exact positions.
-        svfG = std::tan (3.14159265358979323846 * (double) freq / sr);
-        svfK = 1.0 / (double) q;
-        svfA1 = 1.0 / (1.0 + svfG * (svfG + svfK));
-        svfA2 = svfG * svfA1;
-        svfA3 = svfG * svfA2;
+        // Coefficients and state are float: at the Q values this filter is fitted
+        // for, float and double realizations measure the same within the bench's
+        // A/B tolerance, and float runs at full VFP speed on the SP-16's Cortex-A9
+        // softfp pipeline (doubles there are multi-instruction library sequences).
+        const float g = (float) std::tan (3.14159265358979323846 * (double) freq / sr);
+        const float k = 1.0f / q;
+        svfG = g;
+        svfK = k;
+        svfA1 = 1.0f / (1.0f + g * (g + k));
+        svfA2 = g * svfA1;
+        svfA3 = g * svfA2;
 
         morphWeights (sFiltMode, filtW0, filtW1, filtW2);
 
@@ -683,8 +689,8 @@ private:
         // LP/BP/HP blend folded into one dot product: hp = in - k*v1 - v2, so
         // w0*v2 + w1*k*v1 + w2*hp = w2*in + (w1 - w2)*k*v1 + (w0 - w2)*v2.
         svfCIn = filtW2;
-        svfCV1 = ((double) filtW1 - (double) filtW2) * svfK;
-        svfCV2 = (double) filtW0 - (double) filtW2;
+        svfCV1 = (filtW1 - filtW2) * svfK;
+        svfCV2 = filtW0 - filtW2;
 
         // The original under-compensated low-Q noise when most of the bandwidth is
         // ultrasonic. Measured total-noise power drops by roughly 5 dB at q=0.1
@@ -706,15 +712,14 @@ private:
         }
     }
 
-    // TPT SVF step; writes the morphed LP/BP/HP blend. Double state keeps
-    // high-resonance noise power honest, as with the previous biquad.
-    double processNoiseFilter (double in, double& ic1, double& ic2) const
+    // TPT SVF step (float throughout); writes the morphed LP/BP/HP blend.
+    float processNoiseFilter (float in, float& ic1, float& ic2) const
     {
-        const double v3 = in - ic2;
-        const double v1 = svfA1 * ic1 + svfA2 * v3;
-        const double v2 = ic2 + svfA2 * ic1 + svfA3 * v3;
-        ic1 = 2.0 * v1 - ic1;
-        ic2 = 2.0 * v2 - ic2;
+        const float v3 = in - ic2;
+        const float v1 = svfA1 * ic1 + svfA2 * v3;
+        const float v2 = ic2 + svfA2 * ic1 + svfA3 * v3;
+        ic1 = 2.0f * v1 - ic1;
+        ic2 = 2.0f * v2 - ic2;
         // TPT bandpass peaks at gain Q; the k scaling (folded into svfCV1) gives the
         // constant-peak response the power normalization assumes.
         return svfCIn * in + svfCV1 * v1 + svfCV2 * v2;
@@ -1115,8 +1120,8 @@ private:
                     float noiseL = 0.0f, noiseR = 0.0f;
                     if (noiseWasActive)
                     {
-                        noiseL = (float) processNoiseFilter (nextNoise (noiseStateL), nfZ1[0], nfZ2[0]);
-                        noiseR = (float) processNoiseFilter (nextNoise (noiseStateR), nfZ1[1], nfZ2[1]);
+                        noiseL = processNoiseFilter (nextNoise (noiseStateL), nfZ1[0], nfZ2[0]);
+                        noiseR = processNoiseFilter (nextNoise (noiseStateR), nfZ1[1], nfZ2[1]);
                     }
                     l = applyDistortion (oscPart + noiseL * nS);
                     r = applyDistortion (oscPart + noiseR * nS);
@@ -1130,7 +1135,7 @@ private:
                 {
                     float noise = 0.0f;
                     if (noiseWasActive)
-                        noise = (float) processNoiseFilter (nextNoise (noiseStateL), nfZ1[0], nfZ2[0]);
+                        noise = processNoiseFilter (nextNoise (noiseStateL), nfZ1[0], nfZ2[0]);
                     l = applyDistortion (oscPart + noise * nS);
                     if (eqOn)
                     {
@@ -1179,7 +1184,7 @@ private:
     float controlKey[12] = {};
     bool controlKeyValid = false;
     float wSine = 1.0f, wTri = 0.0f, wSaw = 0.0f, oscNorm = 0.303f;
-    double svfCIn = 0.0, svfCV1 = 0.0, svfCV2 = 1.0;
+    float svfCIn = 0.0f, svfCV1 = 0.0f, svfCV2 = 1.0f;
     double oscPhase = 0.0;
     float modEnv = 0.0f;
     float modLfoS = 1.0f, modLfoC = 0.0f;
@@ -1199,10 +1204,10 @@ private:
     float oscVelGain = 1.0f, noiseVelGain = 1.0f, modVelGain = 1.0f;
 
     // noise SVF coefficients/state (nfZ = integrator ic1/ic2) and EQ biquad
-    double svfG = 0.0, svfK = 1.0, svfA1 = 1.0, svfA2 = 0.0, svfA3 = 0.0;
+    float svfG = 0.0f, svfK = 1.0f, svfA1 = 1.0f, svfA2 = 0.0f, svfA3 = 0.0f;
     float filtW0 = 1.0f, filtW1 = 0.0f, filtW2 = 0.0f;
     float eqB0 = 1.0f, eqB1 = 0.0f, eqB2 = 0.0f, eqA1 = 0.0f, eqA2 = 0.0f;
-    double nfZ1[2] = {}, nfZ2[2] = {};
+    float nfZ1[2] = {}, nfZ2[2] = {};
     float eqZ1[2] = {}, eqZ2[2] = {};
 
     // control-block derived state
