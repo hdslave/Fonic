@@ -603,7 +603,7 @@ private:
                 clap.burstPhase += clap.burstInc;
                 if (clap.burstPhase >= 1.0f)
                 {
-                    clap.burstPhase -= (float) std::floor (clap.burstPhase);
+                    clap.burstPhase -= 1.0f;
                     clap.burstValue = 1.0f;
                 }
                 const float out = clap.burstValue;
@@ -942,7 +942,7 @@ private:
         if (x >= 1.0f) // fully faded out: exactly zero, but the phase keeps running
         {
             const double p = p0d + incD * (double) oversample;
-            oscPhase = p - std::floor (p);
+            oscPhase = p >= 1.0 ? p - 1.0 : p;
             return 0.0f;
         }
         // from here f < 0.55 * sr, so phaseInc < 0.069 and one conditional subtract wraps a phase
