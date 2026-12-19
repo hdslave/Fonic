@@ -944,7 +944,9 @@ private:
         if (x >= 1.0f) // fully faded out: exactly zero, but the phase keeps running
         {
             const double p = p0d + incD * (double) oversample;
-            oscPhase = p >= 1.0 ? p - 1.0 : p;
+            // p can span many turns here (f is clamped only at 64*sr), so this needs a real
+            // floor — but a cheap exact one: (long long) truncates toward zero == floor for p>=0.
+            oscPhase = p - (double) (long long) p;
             return 0.0f;
         }
         // from here f < 0.55 * sr, so phaseInc < 0.069 and one conditional subtract wraps a phase
