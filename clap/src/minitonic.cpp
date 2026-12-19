@@ -366,7 +366,9 @@ class Mini final : public tpl::PluginBase
 
     clap_process_status onProcess(const clap_process_t* p) override
     {
-        if (p->audio_outputs_count < 1 || p->audio_outputs[0].channel_count < 1 || ! p->audio_outputs[0].data32)
+        if (!p || p->audio_outputs_count < 1 || !p->audio_outputs || p->audio_outputs[0].channel_count < 1 ||
+            !p->audio_outputs[0].data32 || !p->audio_outputs[0].data32[0] ||
+            (p->audio_outputs[0].channel_count > 1 && !p->audio_outputs[0].data32[1]))
             return CLAP_PROCESS_ERROR;
         float* left = p->audio_outputs[0].data32[0];
         float* right = p->audio_outputs[0].channel_count > 1 ? p->audio_outputs[0].data32[1] : left;
@@ -1357,6 +1359,8 @@ void close2(const void* p) { screenOf(p).close(); }
 uint32_t render2(const void* p, const sixteen_screen_surface_t* s, bool full, sixteen_screen_rect_t* dirty,
                  uint32_t max)
 {
+    if (!p || !s || !s->pixels)
+        return 0;
     tpl::Canvas c(s->pixels, s->width, s->height, s->stride);
     return screenOf(p).paint(c, full, dirty, max);
 }
@@ -1367,6 +1371,8 @@ bool turn2(const void* p, int32_t delta) { return screenOf(p).selectorTurn(delta
 void open1(const void* p) { screenOf(p).open(SIXTEEN_SCREEN_V1_WIDTH, SIXTEEN_SCREEN_V1_HEIGHT); }
 bool render1(const void* p, const sixteen_screen_surface_v1_t* s, bool full)
 {
+    if (!p || !s || !s->pixels)
+        return false;
     tpl::Canvas c(s->pixels, s->width, s->height, s->stride);
     sixteen_screen_rect_t dirty[SIXTEEN_SCREEN_MAX_DIRTY];
     return screenOf(p).paint(c, full, dirty, SIXTEEN_SCREEN_MAX_DIRTY) > 0;

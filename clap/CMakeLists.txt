@@ -54,6 +54,15 @@ if(NOT WIN32)
 endif()
 add_test(NAME mini_pass3 COMMAND mini_pass3)
 
+# pass-3 regression: null arguments in any permitted call order must not crash
+add_executable(mini_nulltest test/nulltest.cpp ${MINI_SOURCES})
+target_include_directories(mini_nulltest SYSTEM PRIVATE "${CLAP_INCLUDE_DIR}")
+target_include_directories(mini_nulltest PRIVATE "${SP16PLUGINS_INCLUDE_DIR}" ../Source src)
+if(NOT WIN32)
+  target_link_libraries(mini_nulltest PRIVATE m)
+endif()
+add_test(NAME mini_nulltest COMMAND mini_nulltest)
+
 # scratch snap-DSP probe
 add_executable(mini_snaptest test/snaptest.cpp ${MINI_SOURCES})
 target_include_directories(mini_snaptest SYSTEM PRIVATE "${CLAP_INCLUDE_DIR}")

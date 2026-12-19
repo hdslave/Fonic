@@ -241,6 +241,8 @@ constexpr uint32_t kMaxRecords = 256;
 
 bool PluginBase::saveState(const clap_ostream_t* stream) const
 {
+    if (!stream)
+        return false;
     uint8_t bytes[3 + kMaxParams * 12];
     uint8_t* p = bytes;
     put(p, def_.stateVersion, 1);
@@ -267,6 +269,8 @@ bool PluginBase::saveState(const clap_ostream_t* stream) const
 
 bool PluginBase::loadState(const clap_istream_t* stream)
 {
+    if (!stream)
+        return false;
     uint8_t bytes[3 + kMaxRecords * 12];
     uint64_t size = 0;
     for (;;) // a stream may also return fewer bytes than asked: read until it reports the end (0)
@@ -350,6 +354,8 @@ struct Glue
     static void reset(const clap_plugin_t* p) { self(p).onReset(); }
     static clap_process_status process(const clap_plugin_t* p, const clap_process_t* pr)
     {
+        if (!pr)
+            return CLAP_PROCESS_ERROR;
         auto& s = self(p);
         const bool sent = s.sendScreenEdits(pr->out_events, s.hostRows(pr->in_events));
         s.syncParams();
@@ -363,6 +369,8 @@ struct Glue
     static uint32_t paramCount(const clap_plugin_t* p) { return self(p).def_.paramCount; }
     static bool paramInfo(const clap_plugin_t* p, uint32_t index, clap_param_info_t* info)
     {
+        if (!info)
+            return false;
         const auto& s = self(p);
         if (index >= s.def_.paramCount)
             return false;
@@ -378,6 +386,8 @@ struct Glue
     }
     static bool paramValue(const clap_plugin_t* p, clap_id id, double* out)
     {
+        if (!out)
+            return false;
         const int i = self(p).indexOf(id);
         if (i < 0)
             return false;
@@ -387,7 +397,7 @@ struct Glue
     static bool valueToText(const clap_plugin_t* p, clap_id id, double v, char* out, uint32_t size)
     {
         const int i = self(p).indexOf(id);
-        if (i < 0 || size == 0)
+        if (i < 0 || !out || size == 0)
             return false;
         const ParamInfo& d = self(p).def_.params[i];
         if (d.toText)
@@ -398,6 +408,8 @@ struct Glue
     }
     static bool textToValue(const clap_plugin_t* p, clap_id id, const char* text, double* out)
     {
+        if (!text || !out)
+            return false;
         const int i = self(p).indexOf(id);
         if (i < 0)
             return false;
