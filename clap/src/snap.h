@@ -43,22 +43,32 @@ inline double snapFrequency(double frequency, int key, int mode, int degreeMask)
             allowed[(key + kModeIntervals[mode][degree]) % 12] = true;
 
     const double targetMidi = 69.0 + 12.0 * std::log2(frequency / 440.0);
-    double bestDistance = 1.0e9;
+    // Search outwards in the original MIDI range. Stop at the first
+    // allowed note on each side, preferring the lower one on a tie.
+    if (!std::isfinite(targetMidi)) return frequency;
+    const int centre = targetMidi < 16.0 ? 16 : targetMidi > 135.0 ? 135 : (int) targetMidi;
     int bestMidi = -1;
-    for (int midi = 16; midi <= 135; ++midi) // exactly covers the 20 Hz .. 20 kHz range
-    {
-        if (! allowed[midi % 12])
-            continue;
-        const double distance = std::fabs(midi - targetMidi);
-        if (distance < bestDistance)
+    for (int m = centre; m >= 16; --m)
+        if (allowed[m % 12])
         {
-            bestDistance = distance;
-            bestMidi = midi;
+            bestMidi = m;
+            break;
         }
-    }
+    for (int m = centre + 1; m <= 135; ++m)
+        if (allowed[m % 12])
+        {
+            if (bestMidi < 0 || std::fabs(m - targetMidi) < std::fabs(bestMidi - targetMidi))
+                bestMidi = m;
+            break;
+        }
     return bestMidi < 0 ? frequency : 440.0 * std::pow(2.0, (bestMidi - 69) / 12.0);
 }
 
+// The mapper is used by four parameters and the display. Keep a
+// single copy on the unit when the compiler unrolls the search.
+#if defined(__arm__) && defined(__GNUC__)
+__attribute__((noinline))
+#endif
 inline double snapTime(double ms, double bpm)
 {
     if (ms <= 0.0)
@@ -66,9 +76,14 @@ inline double snapTime(double ms, double bpm)
     bpm = bpm < 20.0 ? 20.0 : bpm > 999.0 ? 999.0 : bpm;
     const double beat = 60000.0 / bpm;
     double best = ms, bestDistance = 1.0e18;
-    for (int e = -5; e <= 9; ++e)
+    // Exact powers of two, longest first to preserve the original tie order.
+    double len = beat * 32.0;
+    for (int e = -5; e <= 9; ++e, len *= 0.5)
     {
-        const double len = beat * std::pow(2.0, -(double) e);
+        // Skip an octave only if even its shortest triplet is
+        // farther away than the next triplet. Keep the final octave.
+        if (e < 9 && len > 3.0 * ms)
+            continue;
         for (double variant : {1.0, 1.5, 2.0 / 3.0})
         {
             const double candidate = len * variant;
@@ -79,6 +94,7 @@ inline double snapTime(double ms, double bpm)
                 best = candidate;
             }
         }
+        if (len * 1.5 <= ms) break; // all later candidates are shorter
     }
     return best;
 }

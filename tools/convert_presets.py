@@ -114,6 +114,11 @@ def write_vstpreset(path, comp_bytes, cid=CID):
         f.write(out)
 
 
+# The original factory voice held these three notes steady at 44.1 and 48 kHz.
+# Keep their random rates available for editing with the full-resolution filter.
+STEADY_EFFECTS = {"RD UnstableFX", "SC Clock Nexus", "SC Wiggly Bizzy"}
+
+
 def main():
     if not os.path.isdir(SRC):
         print(f"source not found: {SRC}", file=sys.stderr)
@@ -130,7 +135,10 @@ def main():
                 continue
             rel = os.path.relpath(src, SRC)
             out = os.path.join(DST, os.path.splitext(rel)[0] + ".vstpreset")
-            xml = state_xml(map_params(d))
+            params = map_params(d)
+            if os.path.dirname(rel) == "Effect Patches" and os.path.splitext(fn)[0] in STEADY_EFFECTS:
+                params["pitchModAmt"] = 0.0
+            xml = state_xml(params)
             write_vstpreset(out, xml.encode("utf-8"))
             count += 1
     print(f"converted {count}, skipped {skipped} -> {os.path.abspath(DST)}")

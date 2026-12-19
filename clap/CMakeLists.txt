@@ -6,7 +6,7 @@
 #   The unit: cmake -S clap -B clap/build-unit -DCMAKE_TOOLCHAIN_FILE=cmake/sp16plugins-unit.cmake && cmake --build clap/build-unit
 #   Smoke test (desktop): ctest --test-dir clap/build -C Release
 cmake_minimum_required(VERSION 3.16)
-project(minitonic_clap VERSION 0.1.0 LANGUAGES C CXX)
+project(minitonic_clap VERSION 0.1.12 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -63,10 +63,25 @@ if(NOT WIN32)
 endif()
 add_test(NAME mini_nulltest COMMAND mini_nulltest)
 
-# scratch snap-DSP probe
+# Snapped times and the shared DSP voice.
 add_executable(mini_snaptest test/snaptest.cpp ${MINI_SOURCES})
 target_include_directories(mini_snaptest SYSTEM PRIVATE "${CLAP_INCLUDE_DIR}")
 target_include_directories(mini_snaptest PRIVATE "${SP16PLUGINS_INCLUDE_DIR}" ../Source src)
 if(NOT WIN32)
   target_link_libraries(mini_snaptest PRIVATE m)
+endif()
+
+add_test(NAME mini_snaptest COMMAND mini_snaptest)
+
+add_executable(mini_voice test/voice.cpp)
+target_include_directories(mini_voice PRIVATE ../Source)
+add_test(NAME mini_voice COMMAND mini_voice)
+
+# Source-tree regression. Standalone CLAP exports may omit the source preset library.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../Presets" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tools/gen_presets.py")
+  find_package(Python3 QUIET COMPONENTS Interpreter)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME mini_preset_attacks
+             COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/preset_attacks.py")
+  endif()
 endif()

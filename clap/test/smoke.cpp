@@ -23,10 +23,12 @@ struct Events
 {
     std::vector<clap_event_note_t> notes;
     std::vector<clap_event_param_value_t> params;
+    std::vector<clap_event_transport_t> tempos;
     std::vector<const clap_event_header_t*> list;
     clap_input_events_t in{};
     clap_output_events_t out{};
     int noteEnds = 0;
+    uint32_t lastEnd = 0;
 
     Events()
     {
@@ -36,11 +38,24 @@ struct Events
         out.ctx = this;
         out.try_push = [](const clap_output_events_t* l, const clap_event_header_t* h)
         {
-            if (h->type == CLAP_EVENT_NOTE_END) ++static_cast<Events*>(l->ctx)->noteEnds;
+            if (h->type == CLAP_EVENT_NOTE_END)
+            {
+                auto& e = *static_cast<Events*>(l->ctx);
+                ++e.noteEnds;
+                e.lastEnd = h->time;
+            }
             return true;
         };
     }
-    void clear() { notes.clear(); params.clear(); list.clear(); }
+    void clear() { notes.clear(); params.clear(); tempos.clear(); list.clear(); }
+    void tempo(uint32_t time, double bpm)
+    {
+        clap_event_transport_t t{};
+        t.header = {sizeof t, time, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_TRANSPORT, 0};
+        t.flags = CLAP_TRANSPORT_HAS_TEMPO;
+        t.tempo = bpm;
+        tempos.push_back(t);
+    }
     void note(uint16_t type, uint32_t time, int key, double vel = 1.0, int noteId = 7)
     {
         clap_event_note_t n{};
@@ -59,6 +74,7 @@ struct Events
     {
         list.clear();
         for (auto& p : params) list.push_back(&p.header); // a value sent with a note at the same frame applies to it
+        for (auto& t : tempos) list.push_back(&t.header);
         for (auto& n : notes) list.push_back(&n.header);
         for (size_t i = 1; i < list.size(); ++i)
             for (size_t j = i; j > 0 && list[j - 1]->time > list[j]->time; --j) std::swap(list[j - 1], list[j]);
@@ -77,15 +93,22 @@ struct Run
     clap_process_status last = CLAP_PROCESS_CONTINUE;
 
     // Renders `frames` in blocks of `block`; events are re-timed by the caller before each call via `ev`.
-    void process(uint32_t frames)
+    void process(uint32_t frames, double bpm = 0.0, bool mono = false)
     {
         l.assign(frames, 0.0f); r.assign(frames, 0.0f);
         float* ch[2] = {l.data(), r.data()};
         clap_audio_buffer_t out{};
-        out.data32 = ch; out.channel_count = 2;
+        out.data32 = ch; out.channel_count = mono ? 1 : 2;
         clap_process_t pr{};
         pr.steady_time = -1; pr.frames_count = frames;
         pr.audio_outputs = &out; pr.audio_outputs_count = 1;
+        clap_event_transport_t transport{};
+        if (bpm > 0.0)
+        {
+            transport.flags = CLAP_TRANSPORT_HAS_TEMPO;
+            transport.tempo = bpm;
+            pr.transport = &transport;
+        }
         ev.seal();
         pr.in_events = &ev.in; pr.out_events = &ev.out;
         last = p->process(p, &pr);
@@ -98,7 +121,7 @@ const clap_plugin_t* make(double sr)
     const auto* d = f->get_plugin_descriptor(f, 0);
     const clap_plugin_t* p = f->create_plugin(f, &kHost, d->id);
     p->init(p);
-    p->activate(p, sr, 1, 64);
+    p->activate(p, sr, 1, 2048);
     p->start_processing(p);
     return p;
 }
@@ -244,6 +267,18 @@ int main()
         pa->get_value(a.p, 1, &v);
         CHECK(std::fabs(v - 0.183333) < 1e-4, "preset applied to OSC Freq (%f)", v);
         CHECK(! pl->from_location(a.p, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, "no-such-preset"), "bad key fails");
+        // Old random modulation rounded to silence for these three patches.
+        // Keep the shape and rate editable, with the bipolar depth centred.
+        for (const char* key : {"effect/rd-unstablefx", "effect/sc-clock-nexus", "effect/sc-wiggly-bizzy"})
+        {
+            CHECK(pl->from_location(a.p, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, key), "%s loads", key);
+            double shape, depth, rate;
+            CHECK(pa->get_value(a.p, 2, &shape) && shape == 2 &&
+                  pa->get_value(a.p, 3, &depth) && depth == 0.5 &&
+                  pa->get_value(a.p, 4, &rate) && rate > 0, "%s steady tuning", key);
+        }
+        CHECK(pl->from_location(a.p, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, "effect/ds-aciddrips") &&
+              pa->get_value(a.p, 3, &v) && v > 0.5, "slow active random modulation preserved");
         // restore defaults for the block-split test below
         pl->from_location(a.p, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, "bass-drum/ac-bd-back");
     }
@@ -318,6 +353,12 @@ int main()
         auto near = [](double x, double y, double t) { return std::fabs(x - y) <= t; };
         CHECK(near(snapFrequency(445.0, 0, 0, 127), 440.0, 0.5), "445 Hz snaps to A4 in C major");
         CHECK(near(snapFrequency(450.0, 0, 0, 1), 523.25, 1.0), "degree I only: 450 Hz snaps to C5");
+        // At each frequency limit the nearest allowed note can be
+        // almost a full octave away. Degree I of A major is A.
+        CHECK(near(snapFrequency(20.0, 9, 0, 1), 27.5, 1e-9), "low boundary snaps up");
+        CHECK(near(snapFrequency(20000.0, 9, 0, 1), 14080.0, 1e-9), "high boundary snaps down");
+        CHECK(near(snapTime(0.01, 120.0), (500.0 / 512.0) * (2.0 / 3.0), 1e-12), "shortest triplet");
+        CHECK(near(snapTime(30000.0, 120.0), 24000.0, 1e-12), "longest dotted duration");
         CHECK(near(snapTime(510.0, 120.0), 500.0, 0.5), "510 ms snaps to a quarter at 120");
         CHECK(near(snapTime(760.0, 120.0), 750.0, 0.5), "760 ms snaps to a dotted quarter");
         CHECK(near(snapTime(340.0, 120.0), 333.333, 1.0), "340 ms snaps to a triplet quarter");
@@ -345,6 +386,193 @@ int main()
     for (size_t i = 0; i < x.size() && i < y.size(); ++i) maxDiff = std::fmax(maxDiff, std::fabs(x[i] - y[i]));
     std::printf("block-split max difference: %.3g (peak %.3f)\n", maxDiff, peak(x));
     CHECK(maxDiff < 1e-4, "block-split difference %g", maxDiff);
+
+    // Some hosts supply a single output buffer. Retain both channels
+    // of a hard-panned hit and keep the same release timing.
+    for (double pan : {-1.0, 0.0, 1.0})
+    {
+        Run stereo, mono;
+        for (Run* run : {&stereo, &mono})
+        {
+            run->p = make(sr);
+            run->ev.param(0, 13, 1);
+            run->ev.param(0, 19, pan);
+            run->ev.note(CLAP_EVENT_NOTE_ON, 7, 60);
+            run->ev.param(233, 19, -pan);
+            run->ev.note(CLAP_EVENT_NOTE_CHOKE, 485, -1, 0, -1);
+            run->process(1024, 0.0, run == &mono);
+        }
+        double error = 0.0;
+        for (size_t i = 0; i < mono.l.size(); ++i)
+            error = std::fmax(error, std::fabs(mono.l[i] - 0.5 * (stereo.l[i] + stereo.r[i])));
+        CHECK(error < 1e-6 && peak(mono.l, 7, 232) > 0.001 && peak(mono.l, 548) == 0.0,
+              "mono sum at pan %g, error %g", pan, error);
+        CHECK(mono.ev.noteEnds == 1 && mono.ev.lastEnd == 548 && mono.last == CLAP_PROCESS_SLEEP,
+              "single-channel choke end");
+        for (const auto* p : {stereo.p, mono.p}) { p->stop_processing(p); p->deactivate(p); p->destroy(p); }
+    }
+
+    // A tempo-only change must reach the next snapped hit without
+    // requiring a parameter edit. A hit already ringing keeps its times.
+    for (int id : {29, 30, 31, 32})
+    {
+        Run previous, current, midBlock;
+        for (Run* run : {&previous, &current, &midBlock})
+        {
+            run->p = make(sr);
+            run->ev.param(0, 14, id < 31 ? 0.0 : 1.0);
+            run->ev.param(0, id < 31 ? 5 : 11, 0.27);
+            run->ev.param(0, id, 1.0);
+            run->process(64, run == &current ? 137.0 : 120.0);
+            run->ev.clear();
+            if (run == &midBlock) run->ev.tempo(17, 137.0);
+            run->ev.note(CLAP_EVENT_NOTE_ON, 17, 60);
+            run->process(2048, run == &midBlock ? 120.0 : 137.0);
+            run->ev.clear();
+        }
+        CHECK(peak(current.l) > 0 && previous.l == current.l && previous.r == current.r,
+              "resnap parameter %d on the next note", id);
+        CHECK(midBlock.l == current.l && midBlock.r == current.r, "tempo event before note for %d", id);
+        previous.process(256, 91.0);
+        midBlock.process(256, 137.0);
+        current.process(256, 137.0);
+        CHECK(previous.l == current.l && previous.r == current.r, "preserve ringing note for %d", id);
+        CHECK(midBlock.l == current.l && midBlock.r == current.r, "tempo event decay for %d", id);
+        for (const auto* p : {previous.p, current.p, midBlock.p}) { p->stop_processing(p); p->deactivate(p); p->destroy(p); }
+    }
+
+    // A choke keeps the first sample and reaches zero smoothly on the
+    // original last frame, even when the host splits the fade.
+    {
+        Run full, cut;
+        for (Run* run : {&full, &cut})
+        {
+            run->p = make(sr);
+            run->ev.param(0, 13, 1.0);
+            run->ev.note(CLAP_EVENT_NOTE_ON, 0, 60);
+            run->process(80);
+            run->ev.clear();
+        }
+        full.process(64);
+        cut.ev.note(CLAP_EVENT_NOTE_CHOKE, 0, -1, 0, -1);
+        for (int start : {0, 17})
+        {
+            const int n = start == 0 ? 17 : 47;
+            cut.process(n);
+            cut.ev.clear();
+            double error = 0;
+            for (int i = 0; i < n; ++i)
+            {
+                const double x = (63 - start - i) / 63.0;
+                const double g = x * x * (3.0 - 2.0 * x);
+                error = std::fmax(error, std::fabs(cut.l[i] - g * full.l[start + i]));
+                error = std::fmax(error, std::fabs(cut.r[i] - g * full.r[start + i]));
+            }
+            CHECK(error < 1e-6, "smooth choke envelope error %g", error);
+        }
+        CHECK(cut.l.back() == 0 && cut.r.back() == 0 && cut.ev.lastEnd == 46 && cut.ev.noteEnds == 1,
+              "choke ends at zero on frame 63");
+        for (const auto* p : {full.p, cut.p}) { p->stop_processing(p); p->deactivate(p); p->destroy(p); }
+    }
+
+    // Running automation at every sample must preserve real pan changes,
+    // the final note timestamp and the 64-frame choke.
+    for (bool choke : {false, true})
+    {
+        for (Run* run : {&c1, &c2})
+        {
+            run->p->reset(run->p);
+            auto& events = run->ev;
+            events.clear();
+            events.noteEnds = 0;
+            events.param(0, 6, 0); // 10 ms oscillator decay
+            events.param(0, 12, 0);
+            for (uint32_t i = 0; i < 2048; ++i)
+                if (run == &c2 || i == 0 || i == 75 || i == 164)
+                    events.param(i, 19, i < 75 ? 0.0 : (i < 164 ? -0.8 : 0.4));
+            events.note(CLAP_EVENT_NOTE_ON, 0, 60);
+            if (choke) events.note(CLAP_EVENT_NOTE_CHOKE, 153, -1, 0, -1);
+            run->process(2048);
+            CHECK(events.noteEnds == 1 && run->last == CLAP_PROCESS_SLEEP, "finite hit ends exactly once");
+        }
+        CHECK(c1.l == c2.l && c1.r == c2.r && c1.l != c1.r, "repeated automation is transparent");
+        CHECK(c1.ev.lastEnd == c2.ev.lastEnd && c1.ev.lastEnd == (choke ? 216u : 926u),
+              "exact NOTE_END frame (%u and %u)", c1.ev.lastEnd, c2.ev.lastEnd);
+    }
+
+    // Compare a pan-only edit with a full refresh forced by a pair of
+    // mix edits at the same instant. Keep the second run on the full path.
+    for (Run* run : {&c1, &c2})
+    {
+        run->p->reset(run->p);
+        auto& events = run->ev;
+        events.clear();
+        events.param(0, 6, 0.8);
+        events.param(0, 12, 0.8);
+        events.param(0, 14, 0.5);
+        events.param(0, 19, 0);
+        events.note(CLAP_EVENT_NOTE_ON, 0, 60);
+        events.param(7, 19, 0.75);
+        if (run == &c2)
+        {
+            events.param(7, 14, 0);
+            events.param(7, 14, 0.5);
+        }
+        events.param(305, 19, -0.7);
+        events.param(704, 17, 0.4);
+        events.param(709, 19, 0.2);
+        events.param(1125, 19, 0.9);
+        events.note(CLAP_EVENT_NOTE_ON, 1125, 67);
+        run->process(2048);
+    }
+    CHECK(c1.l == c2.l && c1.r == c2.r && c1.l != c1.r, "pan matches full control refresh");
+
+    // Loading a preset while the engine is active must reach the next hit
+    // without a reset. Compare against a second instance forced to refresh.
+    for (const char* key : {"percussion/jvb-shaker-boogie", "percussion/rd-classicclap",
+                            "pitched/sc-bass-tremolo"})
+    {
+        c1.p->reset(c1.p);
+        c2.p->reset(c2.p);
+        for (Run* run : {&c1, &c2})
+        {
+            run->ev.clear();
+            run->process(64);
+            const auto* loader = (const clap_plugin_preset_load_t*) run->p->get_extension(run->p, CLAP_EXT_PRESET_LOAD);
+            CHECK(loader && loader->from_location(run->p, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, key),
+                  "active preset load %s", key);
+        }
+        c2.p->reset(c2.p);
+        const auto live = hit(c1, one, 1);
+        const auto reset = hit(c2, one, 1);
+        CHECK(live == reset && peak(live) > 0, "preset applied without reset %s", key);
+    }
+
+    // Check the rendered transient as well as the stored attack. These hits
+    // lost their leading edge when the entire bank switched to source times.
+    for (const char* key : {"bass-drum/sc-bd-2-sd", "bass-drum/sc-bd-bubble",
+                            "percussion/jvb-shaker-boogie", "percussion/sc-shaker-bubble",
+                            "hi-hats-and-cymbal/rd-shakerhat"})
+    {
+        Run drum;
+        drum.p = make(sr);
+        const auto* loader = (const clap_plugin_preset_load_t*) drum.p->get_extension(drum.p, CLAP_EXT_PRESET_LOAD);
+        CHECK(loader && loader->from_location(drum.p, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, key),
+              "transient preset loads %s", key);
+        drum.p->reset(drum.p);
+        drum.ev.note(CLAP_EVENT_NOTE_ON, 0, 60, 0.92);
+        drum.process(2048);
+        double early = 0.0, total = 0.0;
+        for (size_t i = 0; i < drum.l.size(); ++i)
+        {
+            total += drum.l[i] * drum.l[i] + drum.r[i] * drum.r[i];
+            if (i + 1 == (size_t) (sr * 0.005)) early = total;
+        }
+        CHECK(early > total * 0.01, "weak first 5 ms on %s (%.6g of hit energy)", key, early / total);
+        drum.p->stop_processing(drum.p);
+        drum.p->deactivate(drum.p);
+        drum.p->destroy(drum.p);
+    }
 
     for (const clap_plugin_t* p : {a.p, b.p, c1.p, c2.p}) { p->stop_processing(p); p->deactivate(p); p->destroy(p); }
     clap_entry.deinit();

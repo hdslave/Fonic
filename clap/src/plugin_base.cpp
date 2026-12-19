@@ -26,6 +26,9 @@ PluginBase::PluginBase(const clap_host_t* host, const PluginDef& def) : host_(ho
 
 int PluginBase::indexOf(clap_id id) const
 {
+    // The built-in table is in ID order. Still support sparse IDs.
+    if (id < def_.paramCount && def_.params[id].id == id)
+        return static_cast<int>(id);
     for (uint32_t i = 0; i < def_.paramCount; ++i)
         if (def_.params[i].id == id)
             return static_cast<int>(i);
@@ -54,6 +57,12 @@ void PluginBase::setFromHost(uint32_t index, double v)
 
 void PluginBase::syncParams()
 {
+    // Take the revision before the scan. An edit racing the scan will
+    // publish a later revision and get another pass in the next callback.
+    const uint32_t revision = mainRevision_.load(std::memory_order_acquire);
+    if (revision == audioRevision_)
+        return;
+    audioRevision_ = revision;
     for (uint32_t i = 0; i < def_.paramCount; ++i)
     {
         const double v = values_[i].load(std::memory_order_relaxed);
@@ -95,6 +104,7 @@ void PluginBase::setAllFromMain(const double* values)
     patch_.fetch_add(1, std::memory_order_release); // pre-load queued reports are stale; only ends already sent pass
     for (uint32_t i = 0; i < def_.paramCount; ++i)
         values_[i].store(clamp(i, values[i]), std::memory_order_relaxed);
+    mainRevision_.fetch_add(1, std::memory_order_release);
     // A sleeping plug-in hears new values only at its next wake; ask to process so the load sounds at once.
     if (active_ && host_->request_process)
         host_->request_process(host_);
@@ -105,6 +115,7 @@ void PluginBase::editFromScreen(uint32_t index, double v, Gesture gesture)
 {
     v = clamp(index, v);
     values_[index].store(v, std::memory_order_relaxed); // heard from the next block on, shown at once
+    mainRevision_.fetch_add(1, std::memory_order_release);
     uint32_t w = queueWrite_.load(std::memory_order_relaxed);
     const uint32_t free = kQueueSize - (w - queueRead_.load(std::memory_order_acquire));
     const uint32_t need = (gesture == Gesture::Begin || gesture == Gesture::End) ? 2u : 3u;
@@ -148,12 +159,18 @@ uint64_t PluginBase::hostRows(const clap_input_events_t* in) const
     return rows;
 }
 
-bool PluginBase::sendScreenEdits(const clap_output_events_t* out, uint64_t dropRows)
+bool PluginBase::sendScreenEdits(const clap_output_events_t* out, const clap_input_events_t* in)
 {
     uint32_t r = queueRead_.load(std::memory_order_relaxed);
     const uint32_t w = queueWrite_.load(std::memory_order_acquire);
-    if (r == w)
-        return true;
+    return r == w || sendQueuedEdits(out, in, r, w);
+}
+
+// Keep the empty-queue path in the audio callback. A drain uses the same
+// snapshot so concurrent edits wait for the next callback as before.
+bool PluginBase::sendQueuedEdits(const clap_output_events_t* out, const clap_input_events_t* in, uint32_t r, uint32_t w)
+{
+    const uint64_t dropRows = hostRows(in); // only scan for conflicts when a report is pending
     for (; r != w; ++r)
     {
         const ScreenEdit& edit = queue_[r % kQueueSize];
@@ -357,7 +374,7 @@ struct Glue
         if (!pr)
             return CLAP_PROCESS_ERROR;
         auto& s = self(p);
-        const bool sent = s.sendScreenEdits(pr->out_events, s.hostRows(pr->in_events));
+        const bool sent = s.sendScreenEdits(pr->out_events, pr->in_events);
         s.syncParams();
         const auto result = s.onProcess(pr);
         return !sent && result == CLAP_PROCESS_SLEEP ? CLAP_PROCESS_CONTINUE : result;
@@ -437,7 +454,7 @@ struct Glue
         const uint32_t n = in ? in->size(in) : 0;
         for (uint32_t i = 0; i < n; ++i)
             s.paramEvent(in->get(in, i));
-        if (!s.sendScreenEdits(out, s.hostRows(in)) && s.host_->request_callback)
+        if (!s.sendScreenEdits(out, in) && s.host_->request_callback)
             s.host_->request_callback(s.host_);
     }
 

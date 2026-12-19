@@ -24,9 +24,130 @@ sp16plugins repo inside the same image. Copy the .clap into the container first:
 fails with EOVERFLOW under qemu-arm, which the checker reports as "no such file or bundle binary".
 
     docker run --rm -v "%CD%":/repo -v <sp16plugins>:/sp16 sp16plugins-toolchain sh -c "cp /repo/clap/build-unit/minitonic.clap /tmp/ && qemu-arm -L /opt/sp16/sysroot /sp16/build-unit/conformance/sp16plugins-check --unit -j 3 --timeout 1800 /tmp/minitonic.clap"
-    docker run --rm -v "%CD%":/repo sp16plugins-toolchain sh -c "cp /repo/clap/build-unit/minitonic.clap /tmp/ && cp -r /repo/clap/release-docs /tmp/docs && cd /tmp && bash /repo/clap/package.sh --name Minitonic /tmp/minitonic.clap /tmp/docs /tmp/minitonic-0.1.0.zip && cp /tmp/minitonic-0.1.0.zip /repo/clap/"
+    docker run --rm -v "%CD%":/repo sp16plugins-toolchain sh -c "cp /repo/clap/build-unit/minitonic.clap /tmp/ && cp -r /repo/clap/release-docs /tmp/docs && cd /tmp && bash /repo/clap/package.sh --name Minitonic /tmp/minitonic.clap /tmp/docs /tmp/minitonic-0.1.12.zip && cp /tmp/minitonic-0.1.12.zip /repo/clap/"
 
-Known warnings: the checker reports block-split differences up to ~3e-4 (WARN, tolerance 1e-4, limit 1e-2). Cause:
-control-rate smoothing steps per 32-sample block inside DrumVoice. Within spec; identical behaviour in the JUCE version.
+## Audio changes in 0.1.12
+
+Moving EQ Gain from bypass to exactly +0.5 or −0.5 dB during a hit now
+engages the equalizer at the selected gain. All 430 factory presets retain
+their original attack and pitch. Velocity scaling shares one calculation
+per hit, and idle controls and the empty screen queue cost less on ARM.
+
+## Audio changes in 0.1.11
+
+When you turn oscillator frequency during a hit, the glide now reaches
+the selected pitch even when the final step is too small to change a
+float. The initial pitch and envelope timing of all 430 presets are unchanged.
+
+The oscillator and noise paths share a temporary buffer. The ARMv7 build
+also stores eight envelope samples together while retaining the original
+double-precision attack and decay calculations.
+
+## Audio changes in 0.1.10
+
+Moving Pan all the way left or right now silences the opposite channel
+when the glide settles. Moving Mix fully to noise also removes the last
+trace of the oscillator at the mixer input. The 430 factory settings,
+attack times and pitch curves are unchanged.
+
+On the SP-16, the oscillator evaluates four sine samples or four waveform
+corrections at a time. The phase still advances in double precision and
+the eight correction samples still add up in the same order.
+
+## Audio changes in 0.1.9
+
+The instrument still advertises a stereo output. If the host supplies only
+one buffer, the plug-in sends the average of left and right. A hard-left hit
+now survives mono playback. Stereo playback and the 430 preset settings are
+unchanged.
+
+Snap Time now handles tempo events within an audio block. A note triggered
+after the event uses the new tempo. An active hit keeps its envelope.
+
+The ARM mixer reuses filter and distortion coefficients across each span.
+The oscillator skips triangle width interpolation above 5 kHz and shares
+pitch factors across groups of four samples.
+
+## Audio changes in 0.1.8
+
+A choked note now fades smoothly to zero on its original last frame. Tempo
+changes take effect on the next hit with Snap Time enabled. A ringing note
+keeps its original attack and decay.
+
+The ARM build shares the pan calculation across both channels, selects the
+stereo distortion path once per span and avoids repeated searches during
+pitch sweeps. All 430 factory presets retain their 0.1.7 settings.
+
+## Audio changes in 0.1.7
+
+Live Level changes ramp between control ticks. Turning Level down to its minimum
+during a hit now reaches silence. New hits use the selected level immediately.
+
+The CLAP voice updates pan independently when other settings are stable and time
+snap is off. Other edits keep the full control path. The ARM pitch calculation
+uses the same sign bit as the scalar path. All 430 presets retain their settings.
+
+## Audio changes in 0.1.6
+
+Noise Stereo now crossfades the right channel over 1.5 ms when switched during a hit.
+The left channel continues as before. A new trigger starts at the selected width immediately.
+All 430 factory presets keep their tuning, attacks and levels.
+
+The voice processes up to 64 frames together while controls are stationary. Live edits
+retain the 32-sample control grid. Pitch modulation runs in spans, bass sines use the
+flat portion of the gain curve directly, and the ARM stereo mixer stays vectorized
+through the last noise sample when the oscillator rings longer.
+
+## Audio changes in 0.1.5
+
+Switching the noise filter mode during a hit now blends level-matched filter outputs. This
+prevents the band-pass gain from boosting the other modes at high resonance. The factory
+bank, including the 0.1.4 attack settings and pitch corrections, is unchanged.
+
+The SP-16 can evaluate four pitch ratios together using NEON. Mono and stereo mixing keep
+coefficients and filter history local to each span. A muted oscillator keeps its phase while
+skipping waveform design, and pitch and time snapping search fewer candidates.
+
+## Factory attacks in 0.1.4
+
+The source attack times introduced in 0.1.3 softened some hits. 86 presets now use the earlier
+CLAP times on the affected oscillator and noise layers. The other 344 presets keep their 0.1.3
+settings. The envelope engine, optimized filter and pitch corrections are unchanged.
+
+Run `python3 tools/gen_presets.py` to regenerate the bank. `tools/clap_attacks.csv` lists the
+shorter times in milliseconds. A blank keeps the source value and zero gives an instant attack.
+Use `--source-attacks --output clap/build/source-attacks.inc` to compare with the 0.1.3 settings.
+Saved sessions keep their values. Save custom edits before reloading a factory preset.
+
+## Audio changes in 0.1.3
+
+Version 0.1.3 applied the source attack times to 38 oscillator and 151 noise attacks across 166 presets.
+
+Exponential attacks reach their peak on the intended sample. Clap bursts follow the hit timestamp, and
+slow sweeps and sine pitch modulation accumulate less drift. The voice signals the end of a note at
+the sample where it finishes. The oscillator shares waveform calculations and idle controls skip
+redundant parameter reads. The optimized filter and the three tuning corrections from 0.1.2 remain.
+
+## Audio changes in 0.1.2
+
+RD UnstableFX, SC Clock Nexus and SC Wiggly Bizzy retain their original steady pitch. Only their factory
+Pitch Mod Amount changed. The Random rate remains editable. Saved sessions still recall their own values.
+To restore steady pitch in an existing instance, centre Pitch Mod Amount at 0 st or reload the factory preset.
+
+The peaking EQ and resonant noise filter now integrate small changes more accurately at low frequencies.
+The oscillator carries full phase precision through saw resets. Noise-only patches skip waveform synthesis
+while phase keeps advancing, and the oscillator and noise envelopes can finish independently.
+
+## Audio changes in 0.1.1
+
+Linear noise attacks now start from silence and continue through their full decay. Slow random pitch modulation
+works below 1 Hz. The oscillator updates its gain when the waveform changes at constant pitch and fades out by
+Nyquist. These changes and more accurate pitch and level curves can change the sound of saved patches.
+Parameter IDs, preset keys, the state format and the asymmetric distortion curve are unchanged.
+
+Control smoothing follows a 32-sample grid starting at each hit. On ARMv7 the stereo mixer uses NEON for
+long enough spans with both channels active, round-to-nearest and flush-to-zero. Run
+`ctest --test-dir clap/build --output-on-failure` for the desktop suite. The `mini_voice` test also checks
+the scalar and vector paths on ARM using one-frame renders as the reference.
 
 Unzip the ZIP at the root of the stick. `release-docs/` is the documentation payload shipped beside the plug-in.

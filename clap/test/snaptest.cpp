@@ -43,19 +43,20 @@ struct Ev {
 };
 
 int main() {
+    if (!clap_entry.init(".")) return 1;
     const clap_plugin_factory_t* f = (const clap_plugin_factory_t*) clap_entry.get_factory(CLAP_PLUGIN_FACTORY_ID);
     const clap_plugin_descriptor_t* d = f->get_plugin_descriptor(f, 0);
     auto render = [&](bool snapOn, double decayX) {
         const clap_plugin_t* p = f->create_plugin(f, &kHost, d->id);
         p->init(p);
         p->activate(p, 44100.0, 64, 64);
+        p->start_processing(p);
         Ev ev;
         if (snapOn) ev.param(30, 1.0); // kSnapOscDec (ids: 23 key, 24 mode, 25 osc, 26 oscdeg, 27 noise, 28 noisedeg, 29 oscatk, 30 oscdec)
         ev.param(6, decayX); // kOscDecay
         ev.note(0, 60);
         ev.seal();
         std::vector<float> L(44100), R(44100), out;
-        float* lb[2] = {L.data(), R.data()};
         for (int b = 0; b < 44100 / 64; ++b) {
             float* ch[2] = {L.data() + b * 64, R.data() + b * 64};
             clap_audio_buffer_t ab{};
@@ -71,7 +72,7 @@ int main() {
             pr.out_events = &ev.out;
             p->process(p, &pr);
         }
-        p->deactivate(p); p->destroy(p);
+        p->stop_processing(p); p->deactivate(p); p->destroy(p);
         return L;
     };
     // rDecay(x)=10^(3x+1) ms: x=0.569 -> ~508ms, x=0.572 -> ~529ms; both snap to 500ms at 120bpm IF snapping works
@@ -84,5 +85,6 @@ int main() {
     }
     std::printf("snap on, 508 vs 529 ms: max diff %.6g (should be 0 if snapping works)\n", diffSnap);
     std::printf("snap off, same pair:      max diff %.6g (should be large)\n", diffFree);
-    return 0;
+    clap_entry.deinit();
+    return diffSnap == 0 && diffFree > 0.001 ? 0 : 1;
 }

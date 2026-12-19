@@ -21,6 +21,7 @@
 #include <clap/clap.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -56,7 +57,7 @@ double rAttack(double x) { return x <= 0.0 ? 0.0 : x * std::pow(10.0, (12.0 * x 
 double rDecay(double x) { return std::pow(10.0, 3.0 * x + 1.0); }             // 10 ms .. 10 s
 double rQ(double x) { return 0.1 * std::pow(100000.0, x); }
 double rNoiseDecay(double x) { return 6.6667 + (10000.0 - 6.6667) * std::pow(x, 1.0 / 0.3); }
-double rLevel(double x) { return x <= 0.0 ? -60.0 : std::fmin(10.0, 60.0 * x - 49.0 - 1.0 / x); } // dB
+double rLevel(double x) { return x <= 0.0 ? -60.0 : std::min(10.0, 60.0 * x - 49.0 - 1.0 / x); } // dB
 
 // Audio-thread mapping: same curves in float via exp2/log2 identities (~1e-4 relative
 // moves a frequency by <0.2 cents; the double r* above remain for value-to-text).
@@ -80,7 +81,6 @@ template <double (*F)(double)> void msText(double v, char* o, uint32_t n)
 template <double (*F)(double)> void stText(double v, char* o, uint32_t n) { std::snprintf(o, n, "%+.1f st", F(v)); }
 template <double (*F)(double)> void plainText(double v, char* o, uint32_t n) { std::snprintf(o, n, "%.2f", F(v)); }
 template <double (*F)(double)> void dbText(double v, char* o, uint32_t n) { std::snprintf(o, n, "%.1f dB", F(v)); }
-double identity(double x) { return x; }
 void dbLinText(double v, char* o, uint32_t n) { std::snprintf(o, n, "%+.1f dB", v); }
 void pctText(double v, char* o, uint32_t n) { std::snprintf(o, n, "%.0f %%", v * 100.0); }
 void panText(double v, char* o, uint32_t n)
@@ -174,7 +174,7 @@ const char* const kFeatures[] = {CLAP_PLUGIN_FEATURE_INSTRUMENT, CLAP_PLUGIN_FEA
 
 // The id never changes once released: projects store it (SPEC 1, Format and binary).
 const clap_plugin_descriptor_t kDescriptor = {CLAP_VERSION_INIT, "io.github.minitonic.minitonic", "Minitonic",
-                                              "Minitonic", "", "", "", "0.1.0",
+                                              "Minitonic", "", "", "", "0.1.12",
                                               "Microtonic-style drum voice: oscillator, noise, distortion, EQ",
                                               kFeatures};
 
@@ -358,9 +358,13 @@ class Mini final : public tpl::PluginBase
 
     void onHostGesture(uint32_t index) override { screen_.followParam(index); }
 
-    void onParamChanged(uint32_t, double) override
+    void onParamChanged(uint32_t index, double v) override
     {
-        dirty_ = true;
+        // A pending group of edits is mapped together at the next slice.
+        if (!dirty_ && index == kPan)
+            voice_.setPan((float) v);
+        else
+            dirty_ = true;
         screenChanged(); // a host-side edit shows on the page
     }
 
@@ -373,8 +377,8 @@ class Mini final : public tpl::PluginBase
         float* left = p->audio_outputs[0].data32[0];
         float* right = p->audio_outputs[0].channel_count > 1 ? p->audio_outputs[0].data32[1] : left;
 
-        if (p->transport && (p->transport->flags & CLAP_TRANSPORT_HAS_TEMPO))
-            bpm_.store(p->transport->tempo, std::memory_order_relaxed);
+        if (p->transport)
+            updateTempo(*p->transport);
         ScopedFlushToZero ftz;
         slices(
             p, [&](uint32_t from, uint32_t to) { render(left + from, right + from, to - from, to, p); },
@@ -385,31 +389,60 @@ class Mini final : public tpl::PluginBase
     }
 
   private:
+    void updateTempo(const clap_event_transport_t& t)
+    {
+        if ((t.flags & CLAP_TRANSPORT_HAS_TEMPO) && t.tempo > 0.0 && std::isfinite(t.tempo))
+            bpm_.store(t.tempo, std::memory_order_relaxed);
+    }
+
+    // Only remap a nonlinear curve when its own input changes. Keep the unsnapped
+    // result here so key, scale and tempo always apply to the original value.
+    struct Curve
+    {
+        float input = -1.0f; // stored controls are normalized
+        float result = 0.0f;
+        float map(float x, float (*convert)(float))
+        {
+            if (x != input)
+            {
+                input = x;
+                result = convert(x);
+            }
+            return result;
+        }
+    };
+    Curve oscFreq_, modRate_, oscAttack_, oscDecay_, noiseFreq_, noiseQ_, noiseAttack_, noiseDecay_, eqFreq_;
+
     void pushParams()
     {
-        DrumVoice::Params q;
-        const auto v = [this](clap_id id) { return value(id); };
+        voice_.updateParams([this](DrumVoice::Params& q) { mapParams(q); });
+        dirty_ = false;
+    }
+
+    void mapParams(DrumVoice::Params& q)
+    {
+        const auto v = [this](clap_id id) { return audioValue(id); };
         q.oscWave = (float) v(kOscWave);
-        q.oscFreqHz = rFreqF((float) v(kOscFreq));
+        q.oscFreqHz = oscFreq_.map((float) v(kOscFreq), rFreqF);
         const int key = (int) v(kSnapKey), mode = (int) v(kSnapMode); // stepped params are already integral (clamp rounds them)
         if (v(kSnapOsc) >= 0.5)
             q.oscFreqHz = (float) snapFrequency(q.oscFreqHz, key, mode, (int) v(kSnapOscDeg));
         q.pitchModShape = (int) v(kPitchModShape);
         q.pitchModAmt = (float) rModAmt(v(kPitchModAmt));
-        q.pitchModRate = rRateF((float) v(kPitchModRate));
-        q.oscAttackMs = rAttackF((float) v(kOscAttack));
-        q.oscDecayMs = rDecayF((float) v(kOscDecay));
+        q.pitchModRate = modRate_.map((float) v(kPitchModRate), rRateF);
+        q.oscAttackMs = oscAttack_.map((float) v(kOscAttack), rAttackF);
+        q.oscDecayMs = oscDecay_.map((float) v(kOscDecay), rDecayF);
         q.noiseFiltMode = (float) v(kNoiseFiltMode);
-        q.noiseFiltFreq = rFreqF((float) v(kNoiseFiltFreq));
+        q.noiseFiltFreq = noiseFreq_.map((float) v(kNoiseFiltFreq), rFreqF);
         if (v(kSnapNoise) >= 0.5)
             q.noiseFiltFreq = (float) snapFrequency(q.noiseFiltFreq, key, mode, (int) v(kSnapNoiseDeg));
-        q.noiseQ = rQF((float) v(kNoiseQ));
+        q.noiseQ = noiseQ_.map((float) v(kNoiseQ), rQF);
         q.noiseEnvShape = (int) v(kNoiseEnvShape);
-        q.noiseAttackMs = rAttackF((float) v(kNoiseAttack));
-        q.noiseDecayMs = rNoiseDecayF((float) v(kNoiseDecay));
+        q.noiseAttackMs = noiseAttack_.map((float) v(kNoiseAttack), rAttackF);
+        q.noiseDecayMs = noiseDecay_.map((float) v(kNoiseDecay), rNoiseDecayF);
         q.noiseStereo = v(kNoiseStereo) >= 0.5;
         q.mix = (float) v(kMix);
-        q.eqFreq = rFreqF((float) v(kEqFreq));
+        q.eqFreq = eqFreq_.map((float) v(kEqFreq), rFreqF);
         q.eqGainDb = (float) v(kEqGain);
         q.distort = (float) v(kDistort);
         q.levelDb = (float) rLevel(v(kLevel));
@@ -417,16 +450,18 @@ class Mini final : public tpl::PluginBase
         q.velOsc = (float) v(kVelOsc);
         q.velNoise = (float) v(kVelNoise);
         q.velMod = (float) v(kVelMod);
+        timeSnap_ = v(kSnapOscAtk) >= 0.5 || v(kSnapOscDec) >= 0.5 ||
+                    v(kSnapNoiseAtk) >= 0.5 || v(kSnapNoiseDec) >= 0.5;
+        if (!timeSnap_) return;
+        snappedBpm_ = bpm_.load(std::memory_order_relaxed);
         if (v(kSnapOscAtk) >= 0.5)
-            q.oscAttackMs = (float) snapTime(q.oscAttackMs, bpm_.load(std::memory_order_relaxed));
+            q.oscAttackMs = (float) snapTime(q.oscAttackMs, snappedBpm_);
         if (v(kSnapOscDec) >= 0.5)
-            q.oscDecayMs = (float) snapTime(q.oscDecayMs, bpm_.load(std::memory_order_relaxed));
+            q.oscDecayMs = (float) snapTime(q.oscDecayMs, snappedBpm_);
         if (v(kSnapNoiseAtk) >= 0.5)
-            q.noiseAttackMs = (float) snapTime(q.noiseAttackMs, bpm_.load(std::memory_order_relaxed));
+            q.noiseAttackMs = (float) snapTime(q.noiseAttackMs, snappedBpm_);
         if (v(kSnapNoiseDec) >= 0.5)
-            q.noiseDecayMs = (float) snapTime(q.noiseDecayMs, bpm_.load(std::memory_order_relaxed));
-        voice_.setParams(q);
-        dirty_ = false;
+            q.noiseDecayMs = (float) snapTime(q.noiseDecayMs, snappedBpm_);
     }
 
     void endNote(uint32_t time, const clap_output_events_t* out)
@@ -441,26 +476,68 @@ class Mini final : public tpl::PluginBase
         live_ = false;
     }
 
+    // The advertised port is stereo. If a host supplies a single
+    // buffer, fold down the two rendered channels at unity centre gain.
+    uint32_t renderMono(float* out, uint32_t frames)
+    {
+        constexpr uint32_t capacity = 64;
+        float right[capacity];
+        uint32_t done = 0;
+        while (done < frames)
+        {
+            const uint32_t n = std::min(capacity, frames - done);
+            const auto rendered = (uint32_t) voice_.process(out + done, right, (int) n);
+            for (uint32_t i = 0; i < rendered; ++i)
+                out[done + i] = (out[done + i] + right[i]) * 0.5f;
+            done += rendered;
+            if (rendered < n || !voice_.isActive())
+            {
+                std::fill(out + done, out + frames, 0.0f);
+                break;
+            }
+        }
+        return done;
+    }
+
     void render(float* left, float* right, uint32_t frames, uint32_t endFrame, const clap_process_t* p)
     {
         if (dirty_)
             pushParams();
-        voice_.process(left, right, (int) frames);
+        const uint32_t n = chokeLeft_ ? std::min(frames, chokeLeft_) : frames;
+        const auto rendered = left == right ? renderMono(left, n)
+                                            : (uint32_t) voice_.process(left, right, (int) n);
 
         if (chokeLeft_)
         {
-            for (uint32_t i = 0; i < frames; ++i)
+            // Flat slope at both ends. Reach zero on the final frame
+            // and keep NOTE_END at its original sample across host slices.
+            static constexpr auto fade = [] {
+                std::array<float, kChokeFrames> gain{};
+                for (uint32_t i = 0; i < kChokeFrames; ++i)
+                {
+                    const float x = (float) i / (kChokeFrames - 1);
+                    gain[i] = x * x * (3.0f - 2.0f * x);
+                }
+                return gain;
+            }();
+            for (uint32_t i = 0; i < rendered; ++i)
             {
-                const float g = chokeLeft_ ? (float) chokeLeft_ / (float) kChokeFrames : 0.0f;
+                const float g = fade[chokeLeft_ - 1 - i];
                 left[i] *= g;
-                right[i] *= g;
-                if (chokeLeft_ && --chokeLeft_ == 0)
-                    voice_.reset();
+                if (right != left) right[i] *= g;
             }
+            chokeLeft_ -= rendered;
+            if (!chokeLeft_ || !voice_.isActive())
+            {
+                voice_.reset();
+                chokeLeft_ = 0;
+            }
+            std::fill(left + n, left + frames, 0.0f);
+            std::fill(right + n, right + frames, 0.0f);
         }
 
-        if (live_ && ! voice_.isActive() && chokeLeft_ == 0)
-            endNote(endFrame < p->frames_count ? endFrame : p->frames_count - 1, p->out_events);
+        if (live_ && !voice_.isActive())
+            endNote(endFrame - frames + (rendered ? rendered - 1 : 0), p->out_events);
     }
 
     void handle(const clap_event_header_t* e, const clap_output_events_t* out)
@@ -476,7 +553,9 @@ class Mini final : public tpl::PluginBase
                 return;
             if (live_)
                 endNote(e->time, out); // the retrigger ends the previous note
-            if (dirty_)
+            // The envelopes latch at note-on. Follow tempo-only changes
+            // here without touching an ongoing hit or remapping every block.
+            if (dirty_ || (timeSnap_ && snappedBpm_ != bpm_.load(std::memory_order_relaxed)))
                 pushParams();
             voice_.noteOn(n.key, (float) n.velocity);
             live_ = true;
@@ -497,7 +576,13 @@ class Mini final : public tpl::PluginBase
                 chokeLeft_ = kChokeFrames;
             break;
         }
-        default: // NOTE_OFF: a one-shot drum ignores it; MIDI, expressions, transport: unused
+        case CLAP_EVENT_TRANSPORT:
+            // Keep event order for a tempo change followed by a snapped
+            // hit at the same frame. The current hit already latched its times.
+            if (e->size >= sizeof(clap_event_transport_t))
+                updateTempo(*reinterpret_cast<const clap_event_transport_t*>(e));
+            break;
+        default: // One-shot drums ignore note-off, MIDI and expressions.
             break;
         }
     }
@@ -542,6 +627,8 @@ class Mini final : public tpl::PluginBase
     std::atomic<double> bpm_{120.0}; // the host transport's tempo; snapTime's reference
     DrumVoice voice_;
     bool dirty_ = true;
+    bool timeSnap_ = false;
+    double snappedBpm_ = 120.0;
     bool live_ = false;
     uint32_t chokeLeft_ = 0;
     int16_t port_ = 0, channel_ = 0, key_ = 0;

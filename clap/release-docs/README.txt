@@ -1,18 +1,82 @@
-Minitonic 0.1.0
+Minitonic 0.1.12
 ================
 
 A CLAP drum instrument for the SP-16: a Microtonic-style drum voice with a sine/triangle/saw oscillator, pitched
 sweep or random pitch modulation, a noise source through a resonant filter, distortion and EQ. One voice, the last
 note retriggers it; key 60 (middle C) plays the pitch set on OSC Freq.
 
+Live controls in 0.1.12
+-----------------------
+The equalizer now engages when you move EQ Gain from zero to exactly
++0.5 or -0.5 dB during a hit. The factory settings are unchanged.
+
+Live controls in 0.1.11
+-----------------------
+Changing oscillator frequency during a hit now lands on the requested
+pitch. The voice uses less temporary space for envelopes. All 430
+presets retain their 0.1.10 pitch, attack and sound.
+
+Live controls in 0.1.10
+-----------------------
+After the glide, hard pan silences the opposite channel and the noise
+end of Mix fully mutes the oscillator input. The ARM oscillator needs
+fewer instructions. All 430 presets retain their 0.1.9 settings.
+
+Live controls in 0.1.9
+----------------------
+If a host supplies only one output channel, the plug-in combines both sides
+so hard-left hits remain audible. Stereo playback keeps the same pan law.
+Snap Time follows tempo changes within a block on the next trigger.
+All 430 factory presets keep their 0.1.8 settings.
+
+Live controls in 0.1.8
+----------------------
+Chokes fade smoothly to zero over the same 64 frames. Snap Time follows a
+tempo change on the next hit. A ringing note keeps its original envelope.
+Pan changes and pitch sweeps use less processing on the SP-16 build.
+All 430 factory presets keep their 0.1.7 settings.
+
+Live controls in 0.1.7
+----------------------
+Level moves smoothly between control updates and reaches silence at minimum.
+New hits start at the selected level. Pan automation uses less processing.
+All 430 presets keep their 0.1.6 settings.
+
+Noise Stereo in 0.1.6
+---------------------
+Switching Noise Stereo during a hit now fades the right channel between
+mono and stereo over 1.5 ms to avoid a click. A new hit takes the selected
+setting immediately. All 430 presets retain their 0.1.5 settings.
+
+Filter switching in 0.1.5
+-------------------------
+Changing Noise Filter Mode during a hit now blends level-matched outputs
+to avoid loud jumps at high resonance. Pitch processing, mixing and snapping
+use less CPU work. All 430 factory presets keep their 0.1.4 settings.
+
+Factory attacks in 0.1.4
+------------------------
+86 presets regain their faster CLAP attacks on the affected oscillator and
+noise layers. The other 344 retain their 0.1.3 settings. The optimized filter,
+pitch corrections and sample-accurate envelopes are unchanged.
+Saved sessions keep their own settings. Save any custom edits before reloading
+a factory preset to get its revised attack.
+
+Factory tuning
+--------------
+RD UnstableFX, SC Clock Nexus and SC Wiggly Bizzy now hold their original pitch.
+Saved sessions keep the modulation depth you saved. To steady one of these sounds
+without changing your other edits, centre Oscillator > Pitch Mod Amount at 0 st.
+A zero Random rate still picks a different fixed pitch on each hit.
+
 Installing
 ----------
-Unzip this file at the root of the USB stick you start your host app from with the boot menu. It adds
+Extract the ZIP at the root of the USB stick you use to start your host app. It adds
 
   Plugins/minitonic.clap
-  PluginDocs/minitonic-docs/   (this folder)
+  PluginDocs/Minitonic-docs/   (this folder)
 
-and nothing else. To remove the plug-in, delete those two.
+To remove the plug-in, delete those two items.
 
 Then, in the host app, put the instrument on a track, as the host's own documentation says.
 

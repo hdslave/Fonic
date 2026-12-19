@@ -115,11 +115,15 @@ class PluginBase
     virtual void upgradeState(uint8_t fromVersion, double* values) {}
 
     // ---- Helpers for onProcess ----
+    // The audio thread already synchronized main-thread edits before
+    // processing this block. Host events update this same copy in order.
+    double audioValue(uint32_t index) const { return applied_[index]; }
+
     // Handles a CLAP_EVENT_PARAM_VALUE (returns true); any other event returns false. [audio]
     bool paramEvent(const clap_event_header_t* e);
-    // Runs render(from, to) for each stretch of frames between events and handle(event) for each event at its frame,
-    // in time order. This is how a plug-in times everything by frames rather than by blocks. [audio]
-    template <class Render, class Handle> static void slices(const clap_process_t* p, Render&& render, Handle&& handle);
+    // Render up to each event and handle it in host order. Redundant parameter
+    // values can share the same audio span. [audio]
+    template <class Render, class Handle> void slices(const clap_process_t* p, Render&& render, Handle&& handle);
 
     // Sets every parameter at once, e.g. from a bundled preset [main]. Values are clamped to their ranges.
     void setAllFromMain(const double* values);
@@ -134,10 +138,11 @@ class PluginBase
 
   private:
     void syncParams();                                    // [audio] picks up values the main thread set
-    bool sendScreenEdits(const clap_output_events_t* out, uint64_t dropRows = 0); // [audio] reports the screen's edits; false if refused
+    bool sendScreenEdits(const clap_output_events_t* out, const clap_input_events_t* in); // [audio] reports the screen's edits; false if refused
     // Rows the host itself sets in `in` (PARAM_VALUEs): a queued screen report for such a row is older
     // than the host's value, so telling it would leave the host's copy on the stale value while the
     // engine plays the host's. sendScreenEdits drops those VALUEs (gesture boundaries still pass).
+    bool sendQueuedEdits(const clap_output_events_t* out, const clap_input_events_t* in, uint32_t r, uint32_t w);
     uint64_t hostRows(const clap_input_events_t* in) const;
     void setFromHost(uint32_t index, double value);
     double clamp(uint32_t index, double value) const;
@@ -162,6 +167,10 @@ class PluginBase
 
     const PluginDef& def_;
     std::atomic<double> values_[kMaxParams];
+    // Only screen, preset and state changes need a full audio-side refresh.
+    // The host event path updates applied_ directly.
+    std::atomic<uint32_t> mainRevision_{0};
+    uint32_t audioRevision_ = 0;
     double applied_[kMaxParams]; // what the audio side has seen; [audio] (or [main] while not active)
     std::atomic<bool> redrawAsked_{false};
     clap_plugin_t plugin_;
@@ -173,26 +182,32 @@ template <class Render, class Handle> void PluginBase::slices(const clap_process
 {
     const uint32_t frames = p->frames_count;
     const uint32_t count = p->in_events ? p->in_events->size(p->in_events) : 0;
-    uint32_t frame = 0, next = 0;
-    for (;;)
+    uint32_t frame = 0;
+    for (uint32_t i = 0; i < count; ++i)
     {
-        // Every event due at this frame (or, at the end of the block, any left over).
-        while (next < count)
+        // Read each host event once. Keep equal-time events in host order
+        // and apply out-of-block events after the last sample.
+        const auto* e = p->in_events->get(p->in_events, i);
+        // A repeated host value needs no DSP boundary. The screen can
+        // race the audio thread, so coalesce only when both copies agree.
+        if (e->space_id == CLAP_CORE_EVENT_SPACE_ID && e->type == CLAP_EVENT_PARAM_VALUE)
         {
-            const clap_event_header_t* e = p->in_events->get(p->in_events, next);
-            if (e->time > frame && frame < frames)
-                break;
-            handle(e);
-            ++next;
+            const auto* v = reinterpret_cast<const clap_event_param_value_t*>(e);
+            const clap_id id = v->param_id;
+            if (id < def_.paramCount && def_.params[id].id == id &&
+                v->value == applied_[id] && v->value == value(id))
+                continue;
         }
-        if (frame >= frames)
-            return;
-        uint32_t end = frames;
-        if (next < count)
-            end = std::min(end, p->in_events->get(p->in_events, next)->time);
-        render(frame, end);
-        frame = end;
+        const uint32_t end = std::min(frames, e->time);
+        if (end > frame)
+        {
+            render(frame, end);
+            frame = end;
+        }
+        handle(e);
     }
+    if (frame < frames)
+        render(frame, frames);
 }
 
 } // namespace tpl

@@ -10,6 +10,9 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#if defined(__arm__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 
 class DrumVoice
 {
@@ -51,19 +54,46 @@ public:
     void prepare (double sampleRate)
     {
         sr = sampleRate > 1000.0 ? sampleRate : 44100.0;
+        // Clap bursts fall at 0.95 dB/ms independently of retrigger spacing.
+        burstDecayCoef = (float) std::pow (std::pow (10.0, -0.95 / 20.0), 1000.0 / sr);
+        stereoRamp = (int) std::ceil (0.0015 * sr);
+        invStereoRamp = 1.0f / (float) stereoRamp;
         smoothCoef = 1.0f - (float) std::exp (-1.0 / (0.005 * sr));
         smoothCoefBlock = 1.0f - (float) std::pow (1.0 - (double) smoothCoef, (double) controlBlockSize);
-        // Oscillator Nyquist-fade constants, computed with the identical float ops the
-        // per-sample path used (bit-identical), hoisted out of processOscillator.
+        // Only the last 4% of the usable band fades. Above Nyquist, keep
+        // phase running without folding the fundamental back into the mix.
+        maxOscFreq = (float) sr * 64.0f;
         fadeStart = (float) sr * 0.48f;
-        fadeDenom = ((float) sr * 0.5f) * 1.1f - fadeStart;
+        fadeDenom = (float) sr * 0.5f - fadeStart; // fully silent at Nyquist
         invSrOversample = (float) (1.0 / (sr * 8.0));
         invSrOversampleD = 1.0 / (sr * 8.0);
         noiseLevelComp = (float) std::sqrt (sr / 44100.0); // constant noise spectral density; 44.1 kHz is Microtonic's reference
         reset();
     }
 
-    void setParams (const Params& p) { params = p; }
+    void setParams (const Params& p)
+    {
+        updateParams ([&p](Params& target) { target = p; });
+    }
+
+    // Let a host map its controls directly into the voice. Refresh
+    // derived targets once, after all the mapped values are in place.
+    template <typename Map>
+    void updateParams (Map map)
+    {
+        map (params);
+        panOnly = false;
+        liveEdit = true;
+        modAmtTarget = effectiveModAmount();
+    }
+
+    // The host can change pan independently without remapping the patch.
+    void setPan (float pan)
+    {
+        if (! liveEdit) panOnly = true;
+        params.pan = pan;
+        liveEdit = true;
+    }
 
     // Measurement/fitting hook: deterministic noise offsets emulate successive hits.
     void setNoiseSeeds (uint32_t left, uint32_t right, uint32_t modulation)
@@ -75,27 +105,34 @@ public:
 
     void noteOn (int noteNumber, float velocity)
     {
-        note = noteNumber;
-        noteTranspose = (float) std::pow (2.0, (note - 60) / 12.0);
-        vel = velocity;
-        controlKeyValid = false;
+        noteTranspose = noteNumber == 60 ? 1.0f : transposeRatio (noteNumber);
+        // A hit restarts the tick grid, but identical control targets can reuse
+        // the previous design. reset() invalidates it on sample-rate changes.
         ctlPhase = 0;
+        liveEdit = false; // noteOn snaps the controls to their targets
+        firstTick = true;
 
+        stereoWidth = params.noiseStereo ? stereoRamp : 0;
         oscPhase = 0.125f;
         modEnv = 1.0f;
         modLfoS = 1.0f; // sine modulation starts at maximum excursion
         modLfoC = 0.0f;
-        modLfoRenormCounter = 0;
 
         if (pitchMode() == 2 && effectiveModRate() <= 0.0f)
             randomModState = nextNoise (modNoiseState);
 
-        startExpEnv (oscEnv, params.oscAttackMs, params.oscDecayMs);
+        startExpEnv (oscEnv, attackSamples (params.oscAttackMs), decaySamples (params.oscDecayMs));
         startNoiseEnv();
 
-        oscVelGain = velocityGain (vel, params.velOsc);
-        noiseVelGain = velocityGain (vel, params.velNoise);
-        modVelGain = std::pow (velocityBase (vel, params.velMod), 2.1f);
+        // All three velocity routes use the same distance from full scale.
+        // Round the scaled velocity before subtraction on FMA targets.
+        const float scaled = clampLocal (velocity, 0.0f, 1.0f) * 127.0f;
+        const float inverse = (127.0f - scaled) / 63.0f;
+        oscVelGain = velocityGain (inverse, params.velOsc);
+        noiseVelGain = params.velOsc == params.velNoise ? oscVelGain : velocityGain (inverse, params.velNoise);
+        updateNoiseScale();
+        const float modBase = velocityBase (inverse, params.velMod);
+        modVelGain = modBase == 1.0f ? 1.0f : std::pow (modBase, 2.1f);
 
         // Noise source and filter state persist across hits, but advance only while
         // the voice renders; silent gaps freeze them. EQ state is not part of that memory.
@@ -124,58 +161,104 @@ public:
 
     bool isActive() const { return active; }
 
-    void process (float* outL, float* outR, int numSamples)
+    // Return the number of frames through the end of the hit. The host
+    // can then timestamp NOTE_END independently of control-event splits.
+    int process (float* outL, float* outR, int numSamples)
     {
         if (! active) // idle voice costs a memset; noteOn re-snaps every smoothed control and restarts the tick grid
         {
             std::fill (outL, outL + numSamples, 0.0f);
             std::fill (outR, outR + numSamples, 0.0f);
             ctlPhase = 0;
-            return;
+            return 0;
         }
 
         // Control ticks of controlBlockSize samples, anchored at noteOn. Everything control-rate
         // (smoothing, coefficient design) advances only on ticks, so the rendered audio depends
         // on the sample position in the hit, never on how the host split its blocks. The tick
         // grid is the same one the old 32-sample control blocks fell on for 64-frame hosts.
+
+        // A trigger snaps all controls, including stereo width. Until
+        // the first edit, a short host block needs only one render span.
+        if (! liveEdit && numSamples > 0 && numSamples <= renderCapacity)
+        {
+            if (firstTick)
+            {
+                prepareControlBlock();
+                levelFrom = levelGain;
+                firstTick = false;
+            }
+            const int rendered = renderBlock (outL, outR, numSamples);
+            ctlPhase = active ? (ctlPhase + numSamples) & (controlBlockSize - 1) : 0;
+            return rendered;
+        }
         int done = 0;
         while (done < numSamples)
         {
-            if (ctlPhase == 0)
-                prepareControlBlock();
-            const int n = jminLocal (numSamples - done, controlBlockSize - ctlPhase);
-            renderBlock (outL + done, outR + done, n);
+            if (ctlPhase == 0 && (firstTick || liveEdit))
+            {
+                if (firstTick || ! panOnly)
+                {
+                    const bool movingLevel = ! firstTick && sLevel != controlKey.level;
+                    const float before = levelGain;
+                    prepareControlBlock();
+                    levelFrom = movingLevel ? before : levelGain;
+                }
+                else if (sPan != controlKey.pan)
+                {
+                    designPan();
+                    controlKey.pan = sPan;
+                    gainL = levelGain * panLGain;
+                    gainR = levelGain * panRGain;
+                }
+                firstTick = false;
+            }
+            // With no edit in flight, two ticks share the same coefficients.
+            // Still keep the grid so the next event lands on its original tick.
+            const int limit = liveEdit ? controlBlockSize - ctlPhase : renderCapacity;
+            int n = jminLocal (numSamples - done, limit);
+            // End the span exactly where the fade completes so even a
+            // split host block consumes the same right-channel noise draws.
+            const int target = params.noiseStereo ? stereoRamp : 0;
+            if (stereoWidth != target)
+                n = jminLocal (n, std::abs (target - stereoWidth));
+            const int rendered = levelFrom != levelGain
+                ? renderLevelRamp (outL + done, outR + done, n)
+                : renderBlock (outL + done, outR + done, n);
             done += n;
-            ctlPhase += n;
+            ctlPhase = (ctlPhase + n) & (controlBlockSize - 1);
             if (! active) // voice ended inside this segment: idle state is canonical from here
             {
                 std::fill (outL + done, outL + numSamples, 0.0f);
                 std::fill (outR + done, outR + numSamples, 0.0f);
                 ctlPhase = 0;
-                return;
+                return done - n + rendered;
             }
-            if (ctlPhase == controlBlockSize)
+            if (ctlPhase == 0 && liveEdit)
             {
-                ctlPhase = 0;
-                advanceControlTick();
+                if (panOnly) smoothBalance (sPan, params.pan, smoothCoefBlock);
+                else advanceControlTick();
             }
         }
+        return numSamples;
     }
 
     float getTailSeconds() const
     {
-        float longest = params.oscAttackMs + params.oscDecayMs;
-        const float noiseTotal = params.noiseAttackMs + params.noiseDecayMs;
-        if (noiseTotal > longest) longest = noiseTotal;
-        return longest / 1000.0f + 0.1f;
+        const double osc = params.oscAttackMs + params.oscDecayMs * tailRatio;
+        const double noise = params.noiseAttackMs + params.noiseDecayMs *
+                             (params.noiseEnvShape == 1 ? 1.0 : tailRatio);
+        return (float) (std::max (osc, noise) * 0.001 + 0.1);
     }
 
     void reset()
     {
         active = false;
         controlKeyValid = false;
+        step.freq = compCacheF = -1.0f;
         ctlPhase = 0;
         oscEnv = {};
+        noiseExpEnv = {};
         noiseEnv = {};
         clap = {};
         oscPhase = 0.0f;
@@ -183,10 +266,11 @@ public:
         modLfoS = 1.0f;
         modLfoC = 0.0f;
         randomModState = 0.0f;
+        modNoiseState = 0x12345678u;
+        mfZ1 = mfZ2 = 0.0f;
         resetFilterStates();
         noiseStateL = 22222u;
         noiseStateR = 0x6d2b79f5u;
-        vel = 0.0f;
 
         sFreq = params.oscFreqHz;
         sWave = params.oscWave;
@@ -285,18 +369,21 @@ public:
 
 private:
     static constexpr int controlBlockSize = 32;
+    static_assert ((controlBlockSize & (controlBlockSize - 1)) == 0, "Control phase wraps with a mask");
+    static constexpr int renderCapacity = 2 * controlBlockSize;
     static constexpr float kNoiseGain = 0.368f; // measured vs original stationary noise-only patch
-    static constexpr float envFloor = 0.001f;
+    static constexpr double logRange = 6.907755278982137; // ln(1000) for a 60 dB ramp
     static constexpr float pi = 3.14159265358979323846f;
     static constexpr float twoPi = 2.0f * pi;
 
+    // A 60 dB decay reaches the voice retirement threshold (5e-7)
+    // after log(5e-7) / log(0.001) times the displayed decay.
+    static constexpr double tailRatio = 2.1003433318879937;
     struct ExpEnv
     {
-        float value = 0.0f;
-        float attackCoef = 1.0f;
-        float decayCoef = 1.0f;
-        bool attacking = false;
-        bool done = true;
+        double value = 0.0, attackCoef = 1.0, decayCoef = 1.0;
+        int attackSamples = 0, decaySamples = 0; // cached coefficient inputs
+        int attackLeft = 0, decayLeft = 0;
     };
 
     struct NoiseEnvState
@@ -305,41 +392,62 @@ private:
         int sample = 0;
         int attackSamples = 0;
         int decaySamples = 0;
+        float invAttack = 0.0f, invDecay = 0.0f;
         bool done = true;
     };
 
     struct ClapState
     {
         float burstValue = 0.0f;
-        float burstPhase = 0.0f;
-        float burstInc = 0.0f;
-        float burstDecayCoef = 1.0f;
+        double period = 0.0;
+        int next = 0, index = 0;
     };
 
+    static float transposeRatio (int key)
+    {
+        // The octave factor is an exact power of two. The twelve ratios
+        // are 2^(n/12) rounded once to float, as in the original note-on.
+        if (key < 0 || key > 127)
+            return (float) std::pow (2.0, (key - 60.0) / 12.0);
+        static constexpr float ratios[] = {
+            1.0000000000f, 1.0594630944f, 1.1224620483f, 1.1892071150f,
+            1.2599210499f, 1.3348398542f, 1.4142135624f, 1.4983070769f,
+            1.5874010520f, 1.6817928305f, 1.7817974363f, 1.8877486254f
+        };
+        const unsigned midi = (unsigned) key;
+        return ratios[midi % 12] * ((1u << (midi / 12)) * (1.0f / 32.0f));
+    }
+
     static int jminLocal (int a, int b) { return a < b ? a : b; }
-    static float jminFloat (float a, float b) { return a < b ? a : b; }
     static float clampLocal (float x, float lo, float hi) { return x < lo ? lo : (x > hi ? hi : x); }
     static float dbToGain (float db) { return fastExp2 (db * 0.16609640f); } // 10^(db/20) = 2^(db*log2(10)/20)
 
-    // floor() without a libm call (floorf is a function call on ARMv7 without SSE4.1); |x| < 2^31.
-    static float floorFast (float x) { const int i = (int) x; return (float) (i - (x < (float) i ? 1 : 0)); }
+    // Interpolate 2^f at the seven Chebyshev extrema of [-0.5, 0.5].
+    // The scalar and NEON paths must use the same polynomial.
+    static constexpr float expC1 = 0.693147225f, expC2 = 0.240226511f, expC3 = 0.0555029731f;
+    static constexpr float expC4 = 0.00961803078f, expC5 = 0.0013410001f, expC6 = 0.00015469732f;
 
-    // Degree-5 exp2 approximation over the fractional interval, the integer part built in the exponent bits.
+    static float exp2Fraction (float f)
+    {
+        return 1.0f + f * (expC1 + f * (expC2 + f * (expC3 + f * (expC4 + f * (expC5 + f * expC6)))));
+    }
+
+    // Range reduction around the nearest octave avoids a pitch step just
+    // below integer octaves, especially as a negative sweep settles to zero.
     static float fastExp2 (float x)
     {
         x = clampLocal (x, -60.0f, 60.0f);
-        const int i = (int) x - (x < (float) (int) x ? 1 : 0);
+        const int i = (int) (x + std::copysign (0.5f, x));
         const float f = x - (float) i;
-        const float c1 = 0.6931471805599453f;
-        const float c2 = 0.2402265069591007f;
-        const float c3 = 0.05550410866482158f;
-        const float c4 = 0.00961812910762848f;
-        const float c5 = 0.00133335581464284f;
-        const float p = 1.0f + f * (c1 + f * (c2 + f * (c3 + f * (c4 + f * c5))));
-        const uint32_t bits = (uint32_t) (i + 127) << 23;
-        float scale;
-        std::memcpy (&scale, &bits, sizeof scale);
-        return p * scale;
+        const float p = exp2Fraction (f);
+        // The polynomial stays near unity. Scaling by up to 60 octaves
+        // always gives a normal float, so shift its exponent directly.
+        uint32_t bits;
+        std::memcpy (&bits, &p, sizeof bits);
+        bits += (uint32_t) i << 23;
+        float result;
+        std::memcpy (&result, &bits, sizeof result);
+        return result;
     }
 
     // log2 for normal positive floats: exponent bits + atanh series on the mantissa (abs error ~2e-6).
@@ -356,102 +464,86 @@ private:
         return (float) e + 2.88539008f * z * (1.0f + z2 * (1.0f / 3.0f + z2 * (0.2f + z2 * (1.0f / 7.0f + z2 * (1.0f / 9.0f)))));
     }
 
-    // sqrt for control-rate gains: exp2(log2(x)*0.5), ~1e-4 relative — plenty for a gain.
-    static float fastSqrt (float x) { return x <= 0.0f ? 0.0f : fastExp2 (0.5f * fastLog2 (x)); }
-
-    // tan(pi*t) for t in [0, 0.45] via the fast sine/cosine pair (half-turns: sin(pi*t)
-    // is fastSinTurns(t/2)). The noise filter clamps freq to 0.45*sr, so t stays clear
-    // of the pi/2 singularity.
-    static float fastTanPi (float t)
+    // Eight terms of the tangent continued fraction, evaluated as one
+    // rational function. The input is at most 0.49 * pi. Keep the control
+    // calculation in double to avoid detuning narrow resonances.
+    double prewarp (float hz) const
     {
-        return fastSinTurns (t * 0.5f) / fastSinTurns (t * 0.5f + 0.25f);
+        const double x = 3.14159265358979323846 * hz / sr;
+        const double z = x * x;
+        const double num = 2027025.0 + z * (-270270.0 + z * (6930.0 - 36.0 * z));
+        const double den = 2027025.0 + z * (-945945.0 + z * (51975.0 + z * (z - 630.0)));
+        return x * num / den;
     }
 
-    // Accurate sine for a phase in turns, without calling libm per sample.
-    static float fastSinTurns (float phase)
+    static constexpr float sineC1 = -0.166666611f, sineC2 = 0.00833308428f,
+                           sineC3 = -0.000198099554f, sineC4 = 0.00000260516628f;
+
+    static float sinUnitPhase (float phase)
     {
-        phase -= floorFast (phase);
-        float x = twoPi * phase;
-        if (x > pi) x -= twoPi;
-
-        if (x > 0.5f * pi) { x = pi - x; }
-        else if (x < -0.5f * pi) { x = -pi - x; }
-
+        // Fold in turns before converting to radians, preserving the zeros
+        // at 0, 0.5 and 1. Interpolate sinc at five extrema in x squared.
+        const float t = phase > 0.75f ? phase - 1.0f : (phase > 0.25f ? 0.5f - phase : phase);
+        const float x = twoPi * t;
         const float x2 = x * x;
-        const float s = x * (1.0f + x2 * (-1.0f / 6.0f + x2 * (1.0f / 120.0f
-                     + x2 * (-1.0f / 5040.0f + x2 * (1.0f / 362880.0f
-                     + x2 * (-1.0f / 39916800.0f))))));
-        return s;
+        return x * (1.0f + x2 * (sineC1 + x2 * (sineC2 + x2 * (sineC3 + x2 * sineC4))));
     }
 
-    static float polyBlep (float t, float dt)
+    // Both corrected shapes have odd symmetry around the cycle reset.
+    // Evaluate the positive half once, sharing the fold between them.
+    static float sawRamp (float p, float dt, float invDt)
     {
-        if (dt <= 0.0f) return 0.0f;
-        if (t < dt)
-        {
-            const float x = t / dt;
-            return x + x - x * x - 1.0f;
-        }
-        if (t > 1.0f - dt)
-        {
-            const float x = (t - 1.0f) / dt;
-            return x * x + x + x + 1.0f;
-        }
-        return 0.0f;
+        if (p >= dt) return 1.0f - 2.0f * p;
+        const float x = p * invDt;
+        return 2.0f * (x - p) - x * x;
     }
 
-    static float blamp (float t, float dt)
+    static float triangleRamp (float p, float dt, float invDt)
     {
-        if (dt <= 0.0f) return 0.0f;
-        if (t < dt)
+        const float d = std::fabs (p - 0.25f);
+        float y = 1.0f - 4.0f * d;
+        if (d < dt)
         {
-            const float x = t / dt - 1.0f;
-            return -x * x * x / 3.0f;
+            const float x = 1.0f - d * invDt;
+            float correction = x * x * x;
+            // Wide corners overlap the opposite peak.
+            if (0.5f - d < dt)
+            {
+                const float z = 1.0f - (0.5f - d) * invDt;
+                correction -= z * z * z;
+            }
+            y -= (4.0f / 3.0f) * dt * correction;
         }
-        if (t > 1.0f - dt)
-        {
-            const float x = (t - 1.0f) / dt + 1.0f;
-            return x * x * x / 3.0f;
-        }
-        return 0.0f;
-    }
-
-    // Band-limited triangle adapted from the PolyBLAMP formulation.
-    static float triangleWave (float phase, float dt)
-    {
-        float t1 = phase + 0.25f; // phase is in [0,1)
-        if (t1 >= 1.0f) t1 -= 1.0f;
-        float t2 = phase + 0.75f;
-        if (t2 >= 1.0f) t2 -= 1.0f;
-
-        float y = phase * 4.0f;
-        if (y >= 3.0f) y -= 4.0f;
-        else if (y > 1.0f) y = 2.0f - y;
-
-        y += 4.0f * dt * (blamp (t1, dt) - blamp (t2, dt));
         return y;
     }
 
     static float nextNoise (uint32_t& state)
     {
         state = state * 1664525u + 1013904223u;
+#if defined(__arm__) && defined(__ARM_NEON)
+        // The high 23 bits index [2,4) in exact steps of 2^-22.
+        // Translating by three gives the same samples without a conversion.
+        const uint32_t bits = 0x40000000u | (state >> 9);
+        float sample;
+        std::memcpy (&sample, &bits, sizeof sample);
+        return sample - 3.0f;
+#else
         return (float) (state >> 9) * (1.0f / 4194304.0f) - 1.0f;
+#endif
     }
 
     // Reverse-engineered Microtonic/PO-32-style nonlinear velocity response.
     // Input sensitivity is 0..2 where 1 is the manual's 100%.
-    static float velocityBase (float velocity01, float sensitivity)
+    static float velocityBase (float inverse, float sensitivity)
     {
-        const float velocity = clampLocal (velocity01, 0.0f, 1.0f) * 127.0f;
         const float sens = clampLocal (sensitivity, 0.0f, 2.0f) * 0.5f;
-        const float inverse = (127.0f - velocity) / 63.0f;
         return clampLocal (1.0f - inverse * sens, 0.0f, 1.0f);
     }
 
-    static float velocityGain (float velocity01, float sensitivity)
+    static float velocityGain (float inverse, float sensitivity)
     {
-        const float x = velocityBase (velocity01, sensitivity);
-        return x * dbToGain (37.0f * (x - 1.0f));
+        const float x = velocityBase (inverse, sensitivity);
+        return x == 1.0f ? 1.0f : x * dbToGain (37.0f * (x - 1.0f));
     }
 
     static float mixOscGain (float mix)
@@ -481,49 +573,91 @@ private:
         return clampLocal (params.pitchModAmt, -limit, limit);
     }
 
-    void startExpEnv (ExpEnv& e, float attackMs, float decayMs) const
+    // Times are nonnegative. Keep the original double multiplication
+    // order and round upward only if there is a fractional frame.
+    static int frameCeil (double frames)
     {
-        e = {};
-        e.done = false;
-        const double atkSec = jmaxDouble (0.0, attackMs * 0.001);
-        const double decSec = jmaxDouble (0.001, decayMs * 0.001);
-        const int atkSamples = (int) std::ceil (atkSec * sr);
-        const int decSamples = jmaxInt (1, (int) std::ceil (decSec * sr));
+        const int whole = (int) frames;
+        return whole + (frames > (double) whole);
+    }
 
-        e.attacking = atkSamples > 0;
-        e.value = e.attacking ? envFloor : 1.0f;
-        if (e.attacking)
-            e.attackCoef = (float) std::pow (1.0f / envFloor, 1.0f / (float) atkSamples);
-        e.decayCoef = (float) std::pow (envFloor, 1.0f / (float) decSamples);
+    int attackSamples (float ms) const { return frameCeil (jmaxDouble (0.0, ms * 0.001) * sr); }
+    int decaySamples (float ms) const { return jmaxInt (1, frameCeil (jmaxDouble (0.001, ms * 0.001) * sr)); }
+
+    static void startExpEnv (ExpEnv& e, int attack, int decay)
+    {
+        // Trigger the peak by sample count. A float threshold can move
+        // the peak by milliseconds on very long attacks.
+        e.value = attack ? 0.001 : 1.0;
+        e.attackLeft = attack;
+        e.decayLeft = (int) (decay * tailRatio) + 1;
+        if (attack && attack != e.attackSamples)
+        {
+            e.attackSamples = attack;
+            e.attackCoef = std::exp (logRange / attack);
+        }
+        if (decay != e.decaySamples)
+        {
+            e.decaySamples = decay;
+            e.decayCoef = std::exp (-logRange / decay);
+        }
     }
 
     static double jmaxDouble (double a, double b) { return a > b ? a : b; }
     static int jmaxInt (int a, int b) { return a > b ? a : b; }
 
-    float processExpEnv (ExpEnv& e)
+    // Keep the exact double recurrence. On ARMv7, collect eight rounded
+    // outputs in VFP registers and store them together. Only the noise
+    // envelope needs a gain multiplication, after conversion to float.
+    template <bool scaled>
+    static double renderGeometric (float* dst, int n, double v, double coef, float gain)
     {
-        const float out = e.value;
-        if (e.attacking)
+#if defined(__arm__) && defined(__ARM_NEON) && defined(__GNUC__) && !defined(__clang__)
+        for (; n >= 8; n -= 8)
         {
-            e.value *= e.attackCoef;
-            if (e.value >= 1.0f)
-            {
-                e.value = 1.0f;
-                e.attacking = false;
-            }
+            __asm__ volatile (
+                ".irp lane,0,1,2,3,4,5,6,7\n\t"
+                "vcvt.f32.f64 s\\lane, %P[value]\n\t"
+                "vmul.f64 %P[value], %P[value], %P[coef]\n\t"
+                ".endr\n\t"
+                ".if %c[scaled]\n\t"
+                ".irp lane,0,1,2,3,4,5,6,7\n\t"
+                "vmul.f32 s\\lane, s\\lane, %[gain]\n\t"
+                ".endr\n\t"
+                ".endif\n\t"
+                "vstmia %[ptr]!, {s0-s7}"
+                : [ptr] "+&r" (dst), [value] "+&w" (v)
+                : [coef] "w" (coef), [gain] "t" (gain), [scaled] "i" (int (scaled))
+                : "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "memory");
         }
-        else
+#endif
+        for (int i = 0; i < n; ++i)
         {
-            e.value *= e.decayCoef;
-            // the original does not truncate at the -60 dB point: the same slope
-            // continues to roughly -126 dB before the voice is retired
-            if (e.value < 5.0e-7f)
-            {
-                e.value = 0.0f;
-                e.done = true;
-            }
+            dst[i] = (float) v * gain;
+            v *= coef;
         }
-        return out;
+        return v;
+    }
+
+    // Process each stage as a span. Double accumulation keeps the envelope
+    // accurate over long fades. Only the output samples are rounded to float.
+    template <bool scaled>
+    static int renderExp (ExpEnv& e, float* dst, int frames, float scale)
+    {
+        int count = 0;
+        double value = e.value;
+        if (e.attackLeft)
+        {
+            count = jminLocal (frames, e.attackLeft);
+            value = renderGeometric<scaled> (dst, count, value, e.attackCoef, scale);
+            e.attackLeft -= count;
+            if (! e.attackLeft) value = 1.0;
+        }
+
+        const int n = jminLocal (frames - count, e.decayLeft);
+        e.value = renderGeometric<scaled> (dst + count, n, value, e.decayCoef, scale);
+        e.decayLeft -= n;
+        return count + n;
     }
 
     static float clapBurstIntervals (float attackMs)
@@ -550,80 +684,99 @@ private:
         noiseEnv = {};
         noiseEnv.shape = params.noiseEnvShape < 0 ? 0 : (params.noiseEnvShape > 2 ? 2 : params.noiseEnvShape);
         noiseEnv.sample = 0;
-        noiseEnv.attackSamples = (int) std::ceil (jmaxDouble (0.0, params.noiseAttackMs * 0.001) * sr);
-        noiseEnv.decaySamples = jmaxInt (1, (int) std::ceil (jmaxDouble (0.001, params.noiseDecayMs * 0.001) * sr));
+        noiseEnv.attackSamples = attackSamples (params.noiseAttackMs);
+        noiseEnv.decaySamples = decaySamples (params.noiseDecayMs);
         // Linear-mode parameter values are already the displayed musical times;
         // the original's two-thirds factor belongs only to its normalized VST mapping.
         noiseEnv.done = false;
 
-        if (noiseEnv.shape == 0)
-            startExpEnv (noiseExpEnv, params.noiseAttackMs, params.noiseDecayMs);
-        else if (noiseEnv.shape == 2)
-            startExpEnv (noiseExpEnv, 0.0f, params.noiseDecayMs);
-
-        if (noiseEnv.shape == 2)
+        if (noiseEnv.shape == 1)
+        {
+            if (noiseEnv.attackSamples > 0)
+                noiseEnv.invAttack = 1.0f / noiseEnv.attackSamples;
+            noiseEnv.invDecay = 1.0f / noiseEnv.decaySamples;
+            return;
+        }
+        startExpEnv (noiseExpEnv, noiseEnv.shape == 0 ? noiseEnv.attackSamples : 0, noiseEnv.decaySamples);
+        if (noiseEnv.shape == 2 && noiseEnv.attackSamples)
         {
             clap = {};
-            const float atkMs = clampLocal (params.noiseAttackMs, 0.0f, 10000.0f);
-            const float intervals = atkMs > 0.0f ? clapBurstIntervals (atkMs) : 0.0f;
-            const float periodSamples = intervals > 0.0f ? (float) noiseEnv.attackSamples / intervals : 1.0f;
-            clap.burstInc = periodSamples > 0.0f ? 1.0f / periodSamples : 0.0f;
-            // Each clap burst falls at a fixed rate of roughly 0.95 dB/ms,
-            // independent of the retrigger spacing and the main noise decay.
-            clap.burstDecayCoef = (float) std::pow (std::pow (10.0, -0.95 / 20.0), 1000.0 / sr);
-            clap.burstValue = 1.0f;
+            const float ms = clampLocal (params.noiseAttackMs, 0.0f, 10000.0f);
+            clap.period = noiseEnv.attackSamples / (double) clapBurstIntervals (ms);
         }
     }
 
-    float processNoiseEnv()
+    int renderNoiseEnv (float* dst, int frames)
     {
+        if (noiseEnv.done) return 0;
+        int n = 0;
+        int& t = noiseEnv.sample;
+        const int attack = noiseEnv.attackSamples;
         if (noiseEnv.shape == 1)
         {
-            const int t = noiseEnv.sample++;
-            float v = 0.0f;
-            if (noiseEnv.attackSamples <= 0)
+            const int end = attack + noiseEnv.decaySamples;
+            const int rise = jminLocal (frames, attack - t);
+            for (; n < rise; ++n)
+                dst[n] = ((float) (t + n) * noiseEnv.invAttack) * noiseScale;
+            t += n;
+            // Count down to zero to retain precision at the end of a long
+            // fade. Include the final silent draw in the noise history.
+            if (n < frames && t == attack)
             {
-                const int dt = t;
-                v = dt < noiseEnv.decaySamples ? 1.0f - (float) dt / (float) noiseEnv.decaySamples : 0.0f;
+                dst[n++] = noiseScale;
+                ++t;
             }
-            else if (t < noiseEnv.attackSamples)
+#if defined(__arm__) && defined(__ARM_NEON)
+            if (n + 4 <= frames && t + 3 <= end && neonMode())
             {
-                v = (float) t / (float) noiseEnv.attackSamples;
+                int32x4_t steps = { end - t, end - t - 1, end - t - 2, end - t - 3 };
+                const auto inv = vdupq_n_f32 (noiseEnv.invDecay);
+                const auto scale = vdupq_n_f32 (noiseScale);
+                const int stop = n + jminLocal (frames - n, end + 1 - t);
+                for (; n + 4 <= stop; n += 4, t += 4)
+                {
+                    const auto level = vmulq_f32 (vcvtq_f32_s32 (steps), inv);
+                    vst1q_f32 (dst + n, vmulq_f32 (level, scale));
+                    steps = vsubq_s32 (steps, vdupq_n_s32 (4));
+                }
             }
-            else
+#endif
+            while (n < frames && t <= end)
             {
-                const int dt = t - noiseEnv.attackSamples;
-                v = dt < noiseEnv.decaySamples ? 1.0f - (float) dt / (float) noiseEnv.decaySamples : 0.0f;
+                const float level = (float) (end - t) * noiseEnv.invDecay;
+                dst[n++] = level * noiseScale;
+                ++t;
             }
-            if (v <= 0.0f) noiseEnv.done = true;
-            return v;
+            noiseEnv.done = t > end;
+            return n;
         }
 
         if (noiseEnv.shape == 2)
         {
-            const int t = noiseEnv.sample++;
-            if (t < noiseEnv.attackSamples)
+            // Schedule each burst from the start of the hit. Frame zero is
+            // the first burst and the decay starts exactly at the attack time.
+            while (n < frames && t < attack)
             {
-                clap.burstPhase += clap.burstInc;
-                if (clap.burstPhase >= 1.0f)
+                if (t >= clap.next)
                 {
-                    clap.burstPhase -= 1.0f;
                     clap.burstValue = 1.0f;
+                    clap.next = (int) (++clap.index * clap.period + 0.5);
                 }
-                const float out = clap.burstValue;
-                clap.burstValue *= clap.burstDecayCoef;
-                return out;
+                const int span = jminLocal (frames - n, jminLocal (attack, clap.next) - t);
+                const int stop = n + jmaxInt (1, span);
+                t += stop - n;
+                float burst = clap.burstValue;
+                for (; n < stop; ++n)
+                {
+                    dst[n] = burst * noiseScale;
+                    burst *= burstDecayCoef;
+                }
+                clap.burstValue = burst;
             }
-
-            const float decay = processExpEnv (noiseExpEnv);
-            if (noiseExpEnv.done) noiseEnv.done = true;
-            return decay;
         }
-
-        ++noiseEnv.sample;
-        const float v = processExpEnv (noiseExpEnv);
-        if (noiseExpEnv.done) noiseEnv.done = true;
-        return v;
+        n += renderExp<true> (noiseExpEnv, dst + n, frames - n, noiseScale);
+        noiseEnv.done = noiseExpEnv.decayLeft == 0;
+        return n;
     }
 
     void resetFilterStates()
@@ -633,34 +786,6 @@ private:
             nfZ1[ch] = nfZ2[ch] = 0.0f;
             eqZ1[ch] = eqZ2[ch] = 0.0f;
         }
-    }
-
-    // Exact white-noise power of one RBJ/TPT-equivalent filter mode, from the
-    // denominator autocorrelation. Used for per-mode power normalization.
-    // Double on purpose: at low cutoffs r0 is ~1e6 and the power sum cancels
-    // catastrophically in float (measured rel. error 1e4 at 20 Hz). Control-rate
-    // only (coefficient redesign), so the double cost is off the per-sample path.
-    static double noisePowerForMode (int mode, double freq, double q, double sampleRate)
-    {
-        const double w0 = 6.2831853071795864769 * freq / sampleRate;
-        const double alpha = std::sin (w0) / (2.0 * q);
-        const double cw = std::cos (w0);
-        const double a0 = 1.0 + alpha;
-        double b0, b1, b2;
-
-        if (mode == 1) { b0 = alpha / a0; b1 = 0.0; b2 = -alpha / a0; }
-        else if (mode == 2) { b0 = ((1.0 + cw) * 0.5) / a0; b1 = -(1.0 + cw) / a0; b2 = b0; }
-        else { b0 = ((1.0 - cw) * 0.5) / a0; b1 = (1.0 - cw) / a0; b2 = b0; }
-
-        const double a1 = (-2.0 * cw) / a0;
-        const double a2 = (1.0 - alpha) / a0;
-        const double r0den = (1.0 - a2) * ((1.0 + a2) * (1.0 + a2) - a1 * a1);
-        const double r0 = (1.0 + a2) / jmaxDouble (r0den, 1.0e-12);
-        const double r1 = -a1 / (1.0 + a2) * r0;
-        const double r2 = -a1 * r1 - a2 * r0;
-        return (b0 * b0 + b1 * b1 + b2 * b2) * r0
-             + 2.0 * (b0 * b1 + b1 * b2) * r1
-             + 2.0 * b0 * b2 * r2;
     }
 
     static void morphWeights (float morph, float& w0, float& w1, float& w2)
@@ -679,43 +804,63 @@ private:
         // TPT (Zavalishin) state-variable filter: LP/BP/HP are simultaneous outputs,
         // which makes the filter-mode morph a simple weighted mix of the three.
         // Its magnitude responses match the RBJ shapes at the exact positions.
-        // Coefficients and state are float: at the Q values this filter is fitted
-        // for, float and double realizations measure the same within the bench's
-        // A/B tolerance, and float runs at full VFP speed on the SP-16's Cortex-A9
-        // softfp pipeline (doubles there are multi-instruction library sequences).
-        const float g = fastTanPi (freq / (float) sr);
+        const double g = prewarp (freq);
         const float k = 1.0f / q;
-        svfG = g;
-        svfK = k;
-        svfA1 = 1.0f / (1.0f + g * (g + k));
-        svfA2 = g * svfA1;
-        svfA3 = g * svfA2;
+        svfG = (float) g;
+        svfDamping = (float) (g + k);
+        const double inv = 1.0 / (1.0 + g * (g + k));
+        svfA2 = (float) (g * inv);
 
-        morphWeights (sFiltMode, filtW0, filtW1, filtW2);
-
-        // Power normalization: the original keeps filtered noise at roughly constant
-        // loudness whatever the cutoff/mode. Per-mode gains are exact; in-between
-        // morph positions interpolate them (the outputs are correlated, so exact
-        // power compensation of a blend is not meaningful anyway).
-        double gain = 0.0;
-        const float weights[3] = { filtW0, filtW1, filtW2 };
-        for (int mode = 0; mode < 3; ++mode)
-            if (weights[mode] > 0.0f)
-                gain += weights[mode] / std::sqrt (jmaxDouble (noisePowerForMode (mode, freq, q, sr), 1.0e-6));
-        noiseFiltGain = (float) gain;
-
-        // LP/BP/HP blend folded into one dot product: hp = in - k*v1 - v2, so
-        // w0*v2 + w1*k*v1 + w2*hp = w2*in + (w1 - w2)*k*v1 + (w0 - w2)*v2.
-        svfCIn = filtW2;
-        svfCV1 = (filtW1 - filtW2) * svfK;
-        svfCV2 = filtW0 - filtW2;
+        // White-noise powers of the three outputs. Use the same gain at
+        // each fixed mode as at the corresponding end of a transition.
+        const auto normalize = [](float power) {
+            return 1.0f / std::sqrt (std::max (power, 1.0e-6f));
+        };
+        const auto lp = [&] { return normalize ((float) (svfA2 * (q + g))); };
+        const auto bp = [&] { return normalize (svfA2 * k); };
+        const auto hp = [&] { return normalize ((float) (inv * (1.0 + g * q))); };
+        if (sFiltMode <= 0.0f)
+        {
+            noiseFiltGain = lp();
+            svfCIn = svfCV1 = 0.0f;
+            svfCV2 = 1.0f;
+        }
+        else if (sFiltMode == 1.0f)
+        {
+            noiseFiltGain = bp();
+            svfCIn = svfCV2 = 0.0f;
+            svfCV1 = k;
+        }
+        else if (sFiltMode >= 2.0f)
+        {
+            noiseFiltGain = hp();
+            svfCIn = 1.0f;
+            svfCV1 = -k;
+            svfCV2 = -1.0f;
+        }
+        else
+        {
+            // Interpolate the normalized outputs. Mixing the raw outputs
+            // and then their gains lets the band-pass compensation amplify
+            // the resonant low/high-pass signal during a mode switch.
+            float low, band, high;
+            morphWeights (sFiltMode, low, band, high);
+            if (low > 0.0f) low *= lp();
+            if (high > 0.0f) high *= hp();
+            band *= bp();
+            // Fold into the same dot product using hp = in - k*v1 - v2.
+            noiseFiltGain = 1.0f;
+            svfCIn = high;
+            svfCV1 = (band - high) * k;
+            svfCV2 = low - high;
+        }
 
         // The original under-compensated low-Q noise when most of the bandwidth is
         // ultrasonic. Measured total-noise power drops by roughly 5 dB at q=0.1
         // near 10 kHz, half that near q=0.2, and is negligible below a few hundred Hz.
         if (q < 0.5f)
         {
-            const float highBand = fastSqrt (clampLocal (freq / 9500.0f, 0.0f, 1.0f));
+            const float highBand = std::sqrt (clampLocal (freq / 9500.0f, 0.0f, 1.0f));
             const float deficitDb = 0.5f * fastExp2 (1.5f * fastLog2 (0.5f / q)) * highBand;
             noiseFiltGain *= dbToGain (-deficitDb);
         }
@@ -733,11 +878,14 @@ private:
     // TPT SVF step (float throughout); writes the morphed LP/BP/HP blend.
     float processNoiseFilter (float in, float& ic1, float& ic2) const
     {
-        const float v3 = in - ic2;
-        const float v1 = svfA1 * ic1 + svfA2 * v3;
-        const float v2 = ic2 + svfA2 * ic1 + svfA3 * v3;
-        ic1 = 2.0f * v1 - ic1;
-        ic2 = 2.0f * v2 - ic2;
+        // Accumulate increments rather than subtracting two nearly equal
+        // states. This retains the damping of low bass resonances at high Q.
+        const float delta = svfA2 * (in - ic2 - svfDamping * ic1);
+        const float v1 = ic1 + delta;
+        const float lowDelta = svfG * v1;
+        const float v2 = ic2 + lowDelta;
+        ic1 += 2.0f * delta;
+        ic2 += 2.0f * lowDelta;
         // TPT bandpass peaks at gain Q; the k scaling (folded into svfCV1) gives the
         // constant-peak response the power normalization assumes.
         return svfCIn * in + svfCV1 * v1 + svfCV2 * v2;
@@ -747,28 +895,26 @@ private:
     {
         freq = clampLocal (freq, 20.0f, (float) sr * 0.45f);
         gainDb = clampLocal (gainDb, -40.0f, 40.0f);
-        const float A = dbToGain (gainDb * 0.5f); // amplitude gain for the RBJ peaking filter
-        const float turns = freq / (float) sr;
-        // Boosts measure as Q=0.5, while cuts measure as a narrower Q=2.
-        const float q = gainDb < 0.0f ? 2.0f : 0.5f;
-        const float alpha = fastSinTurns (turns) / (2.0f * q);
-        const float cw = fastSinTurns (turns + 0.25f);
-        const float a0 = 1.0f + alpha / A;
-
-        eqB0 = (1.0f + alpha * A) / a0;
-        eqB1 = (-2.0f * cw) / a0;
-        eqB2 = (1.0f - alpha * A) / a0;
-        eqA1 = (-2.0f * cw) / a0;
-        eqA2 = (1.0f - alpha / A) / a0;
+        // Same peaking response as the RBJ biquad. Integrate the bandpass
+        // directly so the bass pole pair does not depend on 1 - cos(w) in
+        // float. At the centre the output gain is 1 + eqWet / k = A^2.
+        const float A = dbToGain (gainDb * 0.5f);
+        const float invQ = gainDb < 0.0f ? 0.5f : 2.0f;
+        const float g = (float) prewarp (freq);
+        const float k = invQ / A;
+        eqDamping = g + k;
+        eqA2 = g / (1.0f + g * eqDamping);
+        eqStep = 2.0f * g;
+        eqWet = invQ * A - k;
     }
 
-    static float processBiquad (float in, float b0, float b1, float b2, float a1, float a2,
-                                float& z1, float& z2)
+    float processEq (float in, float& z1, float& z2) const
     {
-        const float out = b0 * in + z1;
-        z1 = b1 * in - a1 * out + z2;
-        z2 = b2 * in - a2 * out;
-        return out;
+        const float delta = eqA2 * (in - z2 - eqDamping * z1);
+        const float band = z1 + delta;
+        z1 += 2.0f * delta;
+        z2 += eqStep * band;
+        return in + eqWet * band;
     }
 
     void updateDistortion (float amount)
@@ -816,34 +962,138 @@ private:
         return shaped * outputScale;
     }
 
+    // A new hit changes velocity even when the cached filter design is still valid.
+    void updateNoiseScale()
+    {
+        noiseScale = noiseVelGain * noiseLevelComp * kNoiseGain * noiseFiltGain * noiseMixGain;
+    }
+
+#if defined(__arm__) && defined(__ARM_NEON) && !defined(__ARM_FEATURE_FMA)
+    // The unit's soft-float sincosf is expensive for moving pan. Evaluate
+    // the same single-precision sine and cosine series on the VFP, sharing
+    // one square and one range reduction for the whole quadrant.
+    static void panGains (float angle, float& left, float& right)
+    {
+        // Pick the two reduction constants together so the entire
+        // first quadrant shares one path across the pan centre.
+        const float32x2_t input = vdup_n_f32 (angle);
+        const uint32x2_t mask = vcgt_f32 (input, vdup_n_f32 (0.785398006439209f));
+        const bool swap = vget_lane_u32 (mask, 0) != 0;
+        const float32x2_t halfPi = { 1.5707855224609375f, 1.0804334124259185e-5f };
+        const auto reduction = vbsl_f32 (mask, halfPi, vdup_n_f32 (0.0f));
+        float mid = angle - vget_lane_f32 (reduction, 0);
+        float low = vget_lane_f32 (reduction, 1);
+        if (angle >= 1.5707950592041016f)
+        {
+            mid -= 1.0804273188114166e-5f;
+            low = 6.07709993438732e-11f;
+        }
+        const float x = mid - low;
+        const float residual = (mid - x) - low;
+
+        const float u = x * x;
+        const float cube = x * u;
+        const float sinc = 0.008333333768f + u * (-0.0001984127011f + u * (2.75573143e-6f
+                         + u * (-2.50507597e-8f + u * 1.58969102e-10f)));
+        const float sine = swap
+            ? x - ((u * (0.5f * residual - cube * sinc) - residual) + cube * 0.1666666716f)
+            : x + cube * (u * sinc - 0.1666666716f);
+
+        const float even = u * (0.04166666791f + u * (-0.001388888923f + u * (2.480158764e-5f
+                         + u * (-2.75573143e-7f + u * (2.08757256e-9f - u * 1.13596476e-11f)))));
+        // Split the constant so the last subtraction keeps low-order bits.
+        const float a = std::fabs (x);
+        const float split = a < 0.3f ? 0.0f : (a > 0.78125f ? 0.28125f : 0.25f * a);
+        const float cosine = (1.0f - split) - ((0.5f * u - split) - (u * even - x * residual));
+        left = (swap ? -sine : cosine) * 1.41421356f;
+        right = (swap ? cosine : sine) * 1.41421356f;
+    }
+
+    // Share the reduction and polynomial code across both control paths.
+    __attribute__((noinline))
+#endif
+    void designPan()
+    {
+        // The rounded float angle at hard right is slightly past pi/2.
+        // Give the disabled channel the same exact zero as at hard left.
+        if (sPan >= 1.0f)
+        {
+            panLGain = 0.0f;
+            panRGain = 1.41421356f;
+            return;
+        }
+        const float panAngle = (clampLocal (sPan, -1.0f, 1.0f) + 1.0f) * 0.25f * pi;
+#if defined(__arm__) && defined(__ARM_NEON) && !defined(__ARM_FEATURE_FMA)
+        if (neonMode())
+        {
+            panGains (panAngle, panLGain, panRGain);
+            return;
+        }
+#endif
+        panLGain = (float) std::cos (panAngle) * 1.41421356f; // centre pan is unity
+        panRGain = (float) std::sin (panAngle) * 1.41421356f;
+    }
+
     void prepareControlBlock()
     {
         // Everything below is a pure function of these values: once the smoothers settle
         // (the common case) the whole block of transcendental maths is skipped.
-        const float key[12] = { sCutoff, sQ, sFiltMode, sEqFreq, sEqGain, sDist, sMix, sLevel, sPan, sModRate, sWave, (float) pitchMode() };
-        if (controlKeyValid && std::memcmp (key, controlKey, sizeof key) == 0)
+        const ControlKey key = { sCutoff, sQ, sFiltMode, sEqFreq, sEqGain, sDist, sMix, sLevel, sPan, sModRate, sWave, (float) pitchMode() };
+        if (controlKeyValid && std::memcmp (&key, &controlKey, sizeof key) == 0)
             return;
-        std::memcpy (controlKey, key, sizeof key);
+        // A moving pan knob, for example, must not rebuild two filters every tick.
+        const bool all = ! controlKeyValid;
+        if (all || sWave != controlKey.wave)
+        {
+            morphWeights (sWave, wSine, wTri, wSaw);
+            // Select the primary correction curve once per wave change.
+            // Between the endpoints the second curve is always triangle.
+            singleWave = wTri == 0.0f || wTri == 1.0f;
+            primaryCurve = wTri == 1.0f ? 1 : (wSaw > 0.0f ? 2 : 0);
+            primaryWeight = wSine + wSaw;
+            hasEdges = wTri > 0.0f || wSaw > 0.0f;
+            oscNorm = 0.303f * (wSine + 1.225f * (wTri + wSaw));
+            step.freq = compCacheF = -1.0f; // a new blend changes the gain even at constant pitch
+            // The first two sine/triangle knots are equal. Leave a margin at
+            // 1 kHz for log2 rounding. The saw starts changing above 300 Hz.
+            flatCompLimit = wSaw > 0.0f ? 300.0f : 999.0f;
+        }
+
+        if (all || sCutoff != controlKey.cutoff || sQ != controlKey.q || sFiltMode != controlKey.mode)
+            designNoiseFilter (sCutoff, sQ);
+        if (all || sEqFreq != controlKey.eqFreq || sEqGain != controlKey.eqGain)
+        {
+            eqOn = std::fabs (sEqGain) >= 0.5f;
+            if (eqOn)
+                designEq (sEqFreq, sEqGain);
+            else
+                eqZ1[0] = eqZ1[1] = eqZ2[0] = eqZ2[1] = 0.0f;
+        }
+        if (all || sDist != controlKey.distortion)
+            updateDistortion (sDist);
+        if (all || sMix != controlKey.mix)
+        {
+            oscMixGain = mixOscGain (sMix);
+            noiseMixGain = mixNoiseGain (sMix);
+        }
+        if (all || sLevel != controlKey.level || sEqGain != controlKey.eqGain)
+        {
+            const float eqGain = clampLocal (sEqGain, -40.0f, 40.0f);
+            levelGain = sLevel <= -60.0f ? 0.0f : dbToGain (clampLocal (sLevel, -60.0f, 10.0f));
+            if (eqGain > 0.0f)
+                levelGain *= dbToGain (-0.5f * eqGain);
+        }
+        if (all || sPan != controlKey.pan) designPan();
+
+        oscGain = oscNorm * oscMixGain;
+        updateNoiseScale();
+        gainL = levelGain * panLGain;
+        gainR = levelGain * panRGain;
+
+        const bool modChanged = all || sModRate != controlKey.modRate || key.modShape != controlKey.modShape;
+        controlKey = key;
         controlKeyValid = true;
-
-        morphWeights (sWave, wSine, wTri, wSaw);
-        oscNorm = 0.303f * (wSine + 1.225f * (wTri + wSaw));
-
-        designNoiseFilter (sCutoff, sQ);
-        designEq (sEqFreq, sEqGain);
-        updateDistortion (sDist);
-
-        oscMixGain = mixOscGain (sMix);
-        noiseMixGain = mixNoiseGain (sMix);
-
-        const float eqGain = clampLocal (sEqGain, -40.0f, 40.0f);
-        levelGain = sLevel <= -60.0f ? 0.0f : dbToGain (clampLocal (sLevel, -60.0f, 10.0f));
-        if (eqGain > 0.0f)
-            levelGain *= dbToGain (-0.5f * eqGain);
-
-        const float panAngle = (clampLocal (sPan, -1.0f, 1.0f) + 1.0f) * 0.25f * pi;
-        panLGain = (float) std::cos (panAngle) * 1.41421356f; // centre pan is unity
-        panRGain = (float) std::sin (panAngle) * 1.41421356f;
+        if (! modChanged) return;
 
         const float rate = sModRate;
         if (pitchMode() == 0)
@@ -852,246 +1102,491 @@ private:
                 modDecayCoef = 1.0f; // infinite rate setting: hold maximum excursion
             else
             {
-                const float samples = (float) jmaxDouble (1.0, rate * 0.001 * sr);
-                modDecayCoef = (float) std::pow (envFloor, 1.0f / samples);
+                const double samples = jmaxDouble (1.0, rate * 0.001 * sr);
+                modDecayCoef = std::exp (-logRange / samples);
             }
         }
         else if (pitchMode() == 1)
         {
-            const float w = twoPi * clampLocal (rate, 0.0f, 2000.0f) / (float) sr;
-            modRotS = (float) std::sin (w);
-            modRotC = (float) std::cos (w);
+            const double w = 6.28318530717958647692 * clampLocal (rate, 0.0f, 2000.0f) / sr;
+            modRotS = std::sin (w);
+            modRotC = std::cos (w);
         }
         else
         {
-            const float r = clampLocal (rate, 0.0f, 20000.0f);
-            randomModAlpha = r <= 0.0f ? 0.0f : 1.0f;
-            randomModGain = 1.0f;
-            if (r > 0.0f)
+            // Same two-pole low-pass response as the biquad. TPT avoids
+            // 1-cos(w) rounding to zero at slow random modulation rates.
+            const float r = clampLocal (rate, 0.0f, (float) sr * 0.49f);
+            filterModNoise = r > 0.0f;
+            if (filterModNoise)
             {
-                const float w0 = twoPi * r / (float) sr;
-                const float alpha = (float) std::sin (w0) / 1.41421356f;
-                const float cw = (float) std::cos (w0);
-                const float a0 = 1.0f + alpha;
-                mfB0 = ((1.0f - cw) * 0.5f) / a0;
-                mfB1 = (1.0f - cw) / a0;
-                mfB2 = mfB0;
-                mfA1 = (-2.0f * cw) / a0;
-                mfA2 = (1.0f - alpha) / a0;
-
-                const double a1 = mfA1, a2 = mfA2;
-                const double r0den = (1.0 - a2) * ((1.0 + a2) * (1.0 + a2) - a1 * a1);
-                const double r0 = (1.0 + a2) / jmaxDouble (r0den, 1.0e-12);
-                const double r1 = -a1 / (1.0 + a2) * r0;
-                const double r2 = -a1 * r1 - a2 * r0;
-                const double b0 = mfB0, b1 = mfB1, b2 = mfB2;
-                const double power = (b0 * b0 + b1 * b1 + b2 * b2) * r0
-                                   + 2.0 * (b0 * b1 + b1 * b2) * r1
-                                   + 2.0 * b0 * b2 * r2;
-                randomModGain = 0.825f * (float) (1.0 / std::sqrt (jmaxDouble (power, 1.0e-12)));
+                const float g = (float) prewarp (r);
+                mfA1 = 1.0f / (1.0f + g * (g + 1.41421356f));
+                mfA2 = g * mfA1;
+                mfA3 = g * mfA2;
+                const float power = mfA2 * (0.70710678f + g);
+                randomModGain = 0.825f / std::sqrt (std::max (power, 1.0e-12f));
             }
         }
     }
 
-    float processPitchMod()
+    // The modulation shape stays fixed within an event span. Keep each
+    // recurrence local and advance it even when the pitch depth is zero.
+    void renderPitchMod (float* dst, int count)
     {
         if (pitchMode() == 0)
         {
-            const float out = modEnv;
-            modEnv *= modDecayCoef;
-            return out;
+            modEnv = renderGeometric<false> (dst, count, modEnv, modDecayCoef, 1.0f);
         }
-
-        if (pitchMode() == 1)
+        else if (pitchMode() == 1)
         {
-            const float out = modLfoS;
-            float ns = modLfoS * modRotC + modLfoC * modRotS;
-            float nc = modLfoC * modRotC - modLfoS * modRotS;
-            if (++modLfoRenormCounter >= 256)
+            double s = modLfoS, c = modLfoC;
+            for (int i = 0; i < count; ++i)
             {
-                modLfoRenormCounter = 0;
-                const float gain = 1.5f - 0.5f * (ns * ns + nc * nc);
-                ns *= gain;
-                nc *= gain;
+                const double out = s;
+                dst[i] = (float) out;
+                s = s * modRotC + c * modRotS;
+                c = c * modRotC - out * modRotS;
             }
-            modLfoS = ns;
-            modLfoC = nc;
-            return out;
+            modLfoS = s;
+            modLfoC = c;
         }
-
-        if (randomModAlpha > 0.0f)
+        else if (filterModNoise)
         {
-            const float n = nextNoise (modNoiseState);
-            randomModState = processBiquad (n, mfB0, mfB1, mfB2, mfA1, mfA2, mfZ1, mfZ2);
+            // Normalize the input so a rate change cannot amplify old filter state.
+            float z1 = mfZ1, z2 = mfZ2;
+            uint32_t state = modNoiseState;
+            for (int i = 0; i < count; ++i)
+            {
+                const float v3 = nextNoise (state) * randomModGain - z2;
+                const float v1 = mfA1 * z1 + mfA2 * v3;
+                const float v2 = z2 + mfA2 * z1 + mfA3 * v3;
+                z1 = 2.0f * v1 - z1;
+                z2 = 2.0f * v2 - z2;
+                dst[i] = v2;
+            }
+            mfZ1 = z1;
+            mfZ2 = z2;
+            modNoiseState = state;
+            randomModState = dst[count - 1];
         }
-        return randomModState * randomModGain;
+        else
+            std::fill (dst, dst + count, randomModState);
     }
 
-    float processOscillator (float freqHz)
+    // Recompute only when pitch or waveform changes. Advance phase once
+    // per sample in double, independently of how many edges need substeps.
+    static constexpr int oversample = 8;
+    struct OscStep
     {
-        // The original documents oversampled oscillators: eight internal steps plus
-        // boxcar decimation, which reproduces its measured high-frequency droop.
-        // The boxcar sum of the sine is evaluated in closed form (below); only the
-        // band-limited triangle/saw still step eight times.
-        constexpr int oversample = 8;
-        const float f = clampLocal (freqHz, 0.0f, (float) sr * 64.0f);
+        double inc = 0;
+        float freq = -1.0f, sineScale = 0;
+        float triDt = 0, sawDt = 0, triMargin = 0, sawMargin = 0, fade = 1.0f;
+        bool silent = false;
+    };
+    OscStep step;
+
+    static constexpr float sineBassDb = 0.07f;
+    static constexpr float scaleC1 = -10.5f, scaleC2 = 32.374989f,
+                           scaleC3 = -46.527995f, scaleC4 = 38.155405f, scaleC5 = 19.132585f;
+
+    static float sineScale (float phaseInc)
+    {
+        // Eight-sample sine boxcar attenuation, sin(8h) / (8 sin h).
+        const float h = pi * phaseInc;
+        const float h2 = h * h;
+        // Fit the mean of cos(h), cos(3h), cos(5h), cos(7h) directly
+        // in h² at six Chebyshev extrema for phaseInc up to 0.55/8.
+        // This avoids cancellation when cos(h) rounds close to one.
+        return 1.0f + h2 * (scaleC1 + h2 * (scaleC2 + h2 * (scaleC3 + h2 * (scaleC4 - h2 * scaleC5))));
+    }
+
+    // Keep the coefficient design out of the fixed-pitch path on Cortex-A9.
+#if defined(__arm__) && defined(__GNUC__)
+    // Separate oscillator code from the retrigger path in the A9 instruction cache.
+    __attribute__((noinline, aligned(128)))
+#endif
+    void updateOscStep (float f)
+    {
+        step.freq = f;
+        step.inc = (double) f * invSrOversampleD;
+        step.silent = false;
+        step.fade = 1.0f;
+        if (f > fadeStart)
+        {
+            const float x = (f - fadeStart) / fadeDenom;
+            step.silent = x >= 1.0f;
+            if (step.silent) return;
+            step.fade = 1.0f - x * x * (3.0f - 2.0f * x);
+        }
+
         const float phaseInc = f * invSrOversample;
-        const double p0d = oscPhase; // double phase: a float accumulator drifts up to ~0.15 cent at bass pitches
-        const float p0 = (float) p0d;
-        const double incD = (double) f * invSrOversampleD;
+        if (wSine > 0.0f) step.sineScale = sineScale (phaseInc);
 
-        const float x = clampLocal ((f - fadeStart) / fadeDenom, 0.0f, 1.0f);
-        if (x >= 1.0f) // fully faded out: exactly zero, but the phase keeps running
+        if (hasEdges)
         {
-            const double p = p0d + incD * (double) oversample;
-            // p can span many turns here (f is clamped only at 64*sr), so this needs a real
-            // floor — but a cheap exact one: (long long) truncates toward zero == floor for p>=0.
-            oscPhase = p - (double) (long long) p;
-            return 0.0f;
-        }
-        // from here f < 0.55 * sr, so phaseInc < 0.069 and one conditional subtract wraps a phase
-
-        float sineAvg = 0.0f;
-        if (wSine > 0.0f)
-        {
-            // sum_{k=1..8} sin(t0 + k*d) = sin(t0 + 4.5*d) * sin(8*h) / sin(h), h = d/2 = pi*phaseInc,
-            // and sin(8h)/(8 sin h) = U7(cos h) / 8 = 16c^7 - 24c^5 + 10c^3 - c with c = cos h.
-            const float centre = fastSinTurns (p0 + 4.5f * phaseInc);
-            const float h = pi * phaseInc;
-            const float h2 = h * h;
-            const float c = 1.0f - h2 * (0.5f - h2 * (1.0f / 24.0f - h2 * (1.0f / 720.0f - h2 * (1.0f / 40320.0f))));
-            const float c2 = c * c;
-            sineAvg = wSine * centre * (c * (c2 * (c2 * (16.0f * c2 - 24.0f) + 10.0f) - 1.0f));
-        }
-
-        float sum = 0.0f;
-        if (wTri > 0.0f || wSaw > 0.0f)
-        {
-            float dt = phaseInc;
-            if (dt <= 0.0f) dt = 1.0e-6f;
-            dt = clampLocal (dt, 1.0e-6f, 0.5f);
+            // The silent branch has already excluded frequencies at
+            // Nyquist and above. At 8x the phase increment is at most
+            // 1/16 here. Both width factors below exceed 1/8, so the
+            // floor on dt also guarantees a width above 1e-6.
+            const float dt = std::max (phaseInc, 1.0e-6f);
 
             // The decimator supplies part of the high-frequency loss; these small
             // pitch-dependent correction widths reproduce the remaining measured
             // harmonic decay without sacrificing the fundamental like the old fit did.
-            float triDt = 0.0f, sawDt = 0.0f;
             if (wSaw > 0.0f)
-                sawDt = clampLocal (dt * (float) oversample * (0.79f + f * (1.0f / 5600.0f)), 1.0e-6f, 0.5f);
+            {
+                step.sawDt = std::min (dt * (float) oversample * (0.79f + f * (1.0f / 5600.0f)), 0.5f);
+                step.sawMargin = step.sawDt + 3.5f * phaseInc;
+            }
             if (wTri > 0.0f)
             {
-                static constexpr float triFreqs[] = { 1000.0f, 2000.0f, 3000.0f, 5000.0f };
-                static constexpr float triWidths[] = { 0.31f, 0.44f, 0.81f, 1.13f };
-                float triWidth = triWidths[3];
-                if (f <= triFreqs[0]) triWidth = triWidths[0];
-                else for (int i = 0; i < 3; ++i)
+                float triWidth;
+                if (f <= 1000.0f) triWidth = 0.31f;
+                else if (f < 5000.0f)
                 {
-                    if (f <= triFreqs[i + 1])
-                    {
-                        const float u = (f - triFreqs[i]) / (triFreqs[i + 1] - triFreqs[i]);
-                        triWidth = triWidths[i] + (triWidths[i + 1] - triWidths[i]) * u;
-                        break;
-                    }
+                    // Only the middle band needs interpolation.
+                    static constexpr float widths[] = { 0.31f, 0.44f, 0.81f, 1.13f };
+                    const int i = (f > 2000.0f) + (f > 3000.0f);
+                    const float start = 1000.0f * (float) (i + 1);
+                    const float u = (f - start) / (i == 2 ? 2000.0f : 1000.0f);
+                    triWidth = widths[i] + (widths[i + 1] - widths[i]) * u;
                 }
-                triDt = clampLocal (dt * (float) oversample * triWidth, 1.0e-6f, 0.5f);
+                else triWidth = 1.13f;
+                step.triDt = std::min (dt * (float) oversample * triWidth, 0.5f);
+                step.triMargin = step.triDt + 3.5f * phaseInc;
             }
+        }
 
-            // Away from the discontinuities the shapes are linear over the eight steps, so their
-            // boxcar sum is eight times the value at the centre of the steps and the BLEP/BLAMP
-            // corrections (nonzero only within dt of a kink) are exactly zero. Only the steps that
-            // touch a kink region fall through to the eight-step loop.
-            bool loopSaw = wSaw > 0.0f, loopTri = wTri > 0.0f;
-            const float centre = p0 + 4.5f * phaseInc;
-            if (loopSaw && p0 + phaseInc >= sawDt && p0 + 8.0f * phaseInc <= 1.0f - sawDt)
-            {
-                sum += wSaw * 8.0f * (1.0f - 2.0f * centre);
-                loopSaw = false;
-            }
+        // Sweeps through the flat bass region share one correction. The
+        // sample-rate-dependent fade is independent of this frequency key.
+        const float key = f < flatCompLimit ? flatCompLimit : f;
+        if (key != compCacheF)
+        {
+            compCacheGain = fundamentalGain (key);
+            compCacheF = key;
+        }
+    }
+
+#if defined(__arm__) && defined(__ARM_NEON) && !defined(__ARM_FEATURE_FMA)
+    // Advance phase and accumulate the correction in their original order.
+    // Only the four independent polynomial evaluations run in parallel.
+    float edgeSumNeon (double pd, float sum, bool loopTri, bool loopSaw) const
+    {
+        const float32x4_t one = vdupq_n_f32 (1.0f);
+        const float32x4_t half = vdupq_n_f32 (0.5f);
+        const float32x4_t tri = vdupq_n_f32 (step.triDt);
+        const float32x4_t saw = vdupq_n_f32 (step.sawDt);
+        const auto invTri = vdupq_n_f32 (loopTri ? 1.0f / step.triDt : 0.0f);
+        const auto invSaw = vdupq_n_f32 (loopSaw ? 1.0f / step.sawDt : 0.0f);
+        // Both distances and widths are nonnegative. Comparing their
+        // bit patterns keeps the mask in NEON on ARMv7.
+        const auto below = [](float32x4_t a, float32x4_t b) {
+            return vcltq_u32 (vreinterpretq_u32_f32 (a), vreinterpretq_u32_f32 (b));
+        };
+        const auto cube = [](float32x4_t a) { return vmulq_f32 (vmulq_f32 (a, a), a); };
+        if (pd >= 0.5) pd -= 1.0;
+        for (int k = 0; k < oversample; k += 4)
+        {
+            const auto advance = [&] {
+                pd += step.inc;
+                if (pd >= 0.5) pd -= 1.0;
+                return (float) pd;
+            };
+            const float32x4_t phase = { advance(), advance(), advance(), advance() };
+            const auto p = vabsq_f32 (phase);
+            auto term = vdupq_n_f32 (0.0f);
             if (loopTri)
             {
-                const float cc = centre >= 1.0f ? centre - 1.0f : centre;
-                const float m = 4.0f * phaseInc + triDt;
-                if (cc < 0.25f - m || cc > 0.75f + m || (cc > 0.25f + m && cc < 0.75f - m))
-                {
-                    sum += wTri * 8.0f * (cc < 0.25f ? 4.0f * cc : (cc < 0.75f ? 2.0f - 4.0f * cc : 4.0f * cc - 4.0f));
-                    loopTri = false;
-                }
+                const auto d = vabsq_f32 (vsubq_f32 (p, vdupq_n_f32 (0.25f)));
+                const auto opposite = vsubq_f32 (half, d);
+                const auto x = vmlsq_f32 (one, d, invTri);
+                const auto z = vmlsq_f32 (one, opposite, invTri);
+                const auto correction = vsubq_f32 (cube (x), vbslq_f32 (below (opposite, tri), cube (z), term));
+                const auto ramp = vmlsq_f32 (one, d, vdupq_n_f32 (4.0f));
+                const auto y = vmlsq_n_f32 (ramp, correction, (4.0f / 3.0f) * step.triDt);
+                term = vmulq_n_f32 (vbslq_f32 (below (d, tri), y, ramp), wTri);
             }
+            if (loopSaw)
+            {
+                const auto x = vmulq_f32 (p, invSaw);
+                const auto delta = vsubq_f32 (x, p);
+                const auto curve = vmlsq_f32 (vaddq_f32 (delta, delta), x, x);
+                const auto ramp = vsubq_f32 (one, vaddq_f32 (p, p));
+                term = vmlaq_n_f32 (term, vbslq_f32 (below (p, saw), curve, ramp), wSaw);
+            }
+            const auto sign = vandq_u32 (vreinterpretq_u32_f32 (phase), vdupq_n_u32 (0x80000000u));
+            const auto y = vreinterpretq_f32_u32 (veorq_u32 (sign, vreinterpretq_u32_f32 (term)));
+            sum += vgetq_lane_f32 (y, 0);
+            sum += vgetq_lane_f32 (y, 1);
+            sum += vgetq_lane_f32 (y, 2);
+            sum += vgetq_lane_f32 (y, 3);
+        }
+        return sum;
+    }
+#endif
 
-            double pd = p0d;
+    // Keep the scalar fallback compact on ARM to limit instruction
+    // cache conflicts with the retrigger and pan paths.
+    float edgeSum (double pd, float sum, bool loopTri, bool loopSaw) const
+    {
+#if defined(__arm__) && defined(__ARM_NEON) && !defined(__ARM_FEATURE_FMA)
+        if (neonMode()) return edgeSumNeon (pd, sum, loopTri, loopSaw);
+#endif
+        const float triDt = step.triDt, sawDt = step.sawDt;
+        const double incD = step.inc;
+        const float invTriDt = loopTri ? 1.0f / triDt : 0.0f;
+        const float invSawDt = loopSaw ? 1.0f / sawDt : 0.0f;
+        // Reduce before rounding to float. Narrow saw corrections would
+        // otherwise magnify a tiny phase error just below one full turn.
+        if (pd >= 0.5) pd -= 1.0;
+        // At the widest saw correction the two half-cycle parabolas
+        // cover the whole period. There is no uncorrected ramp to test.
+        if (loopTri && loopSaw && sawDt == 0.5f)
+        {
+#if defined(__arm__) && defined(__ARM_NEON) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC unroll 1
+#endif
+            for (int k = 0; k < oversample; ++k)
+            {
+                pd += incD;
+                if (pd >= 0.5) pd -= 1.0;
+                const float p = std::fabs ((float) pd);
+                const float x = p + p;
+                const float term = wTri * triangleRamp (p, triDt, invTriDt) + wSaw * (x - x * x);
+                sum += pd < 0.0 ? -term : term;
+            }
+            return sum;
+        }
+#if defined(__arm__) && defined(__ARM_NEON) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC unroll 1
+#endif
+        for (int k = 0; k < oversample; ++k)
+        {
+            pd += incD;
+            if (pd >= 0.5) pd -= 1.0;
+            const float p = std::fabs ((float) pd);
+            float term = 0.0f;
+            if (loopTri) term = wTri * triangleRamp (p, triDt, invTriDt);
+            if (loopSaw) term += wSaw * sawRamp (p, sawDt, invSawDt);
+            sum += pd < 0.0 ? -term : term;
+        }
+        return sum;
+    }
+
+#if defined(__arm__) && defined(__ARM_NEON) && !defined(__ARM_FEATURE_FMA)
+    // Phase is sequential in double. Evaluate the folded sine and
+    // eight-step boxcar polynomials for four centres at a time.
+    int renderBassGroup (float* dst, const float* freq, int count, float limit, float gain)
+    {
+        const auto one = vdupq_n_f32 (1.0f);
+        const auto zero = vdupq_n_f32 (0.0f);
+        const auto constant = [](float x) { return vdupq_n_f32 (x); };
+        int i = 0;
+        double phase = oscPhase;
+        for (; i + 4 <= count; i += 4)
+        {
+            if (freq[i] > limit || freq[i + 1] > limit || freq[i + 2] > limit || freq[i + 3] > limit)
+                break;
+            const auto advance = [&](float f) {
+                const double inc = std::max (0.0f, f) * invSrOversampleD;
+                const double mid = phase + 4.5 * inc;
+                const double end = phase + inc * (double) oversample;
+                phase = end >= 1.0 ? end - 1.0 : end;
+                return (float) (mid >= 1.0 ? mid - 1.0 : mid);
+            };
+            const float32x4_t c = { advance (freq[i]), advance (freq[i + 1]),
+                                    advance (freq[i + 2]), advance (freq[i + 3]) };
+            const auto above = [=](float t) {
+                return vcgtq_u32 (vreinterpretq_u32_f32 (c), vreinterpretq_u32_f32 (constant (t)));
+            };
+            const auto folded = vbslq_f32 (above (0.25f), vsubq_f32 (constant (0.5f), c), c);
+            const auto t = vbslq_f32 (above (0.75f), vsubq_f32 (c, one), folded);
+            const auto x = vmulq_n_f32 (t, twoPi);
+            const auto x2 = vmulq_f32 (x, x);
+            auto a = vmlaq_f32 (constant (sineC3), x2, constant (sineC4));
+            a = vmlaq_f32 (constant (sineC2), x2, a);
+            a = vmlaq_f32 (constant (sineC1), x2, a);
+            const auto sine = vmulq_f32 (x, vmlaq_f32 (one, x2, a));
+
+            const auto hz = vmaxq_f32 (vld1q_f32 (freq + i), zero);
+            const auto h = vmulq_n_f32 (vmulq_n_f32 (hz, invSrOversample), pi);
+            const auto u = vmulq_f32 (h, h);
+            auto b = vmlsq_f32 (constant (scaleC4), u, constant (scaleC5));
+            b = vmlaq_f32 (constant (scaleC3), u, b);
+            b = vmlaq_f32 (constant (scaleC2), u, b);
+            b = vmlaq_f32 (constant (scaleC1), u, b);
+            const auto avg = vmlaq_f32 (zero, sine, vmlaq_f32 (one, u, b));
+            const auto mixed = vmulq_f32 (vmulq_n_f32 (avg, gain), vld1q_f32 (dst + i));
+            vst1q_f32 (dst + i, vmulq_n_f32 (vmulq_n_f32 (mixed, oscVelGain), oscGain));
+        }
+        oscPhase = phase;
+        return i;
+    }
+#endif
+
+    // A sine in the flat bass region needs neither edge design nor a
+    // frequency-dependent gain lookup. Leave the general step cache intact
+    // for a sweep that crosses the boundary in either direction.
+#if defined(__arm__) && defined(__ARM_NEON) && !defined(__ARM_FEATURE_FMA)
+    __attribute__((noinline))
+#endif
+    int renderBassSine (float* dst, const float* freq, int count)
+    {
+        const float limit = std::min (flatCompLimit, fadeStart);
+        const float gain = dbToGain (sineBassDb);
+        int i = 0;
+#if defined(__arm__) && defined(__ARM_NEON) && !defined(__ARM_FEATURE_FMA)
+        if (count >= 4 && freq[0] <= limit && neonMode())
+            i = renderBassGroup (dst, freq, count, limit, gain);
+#endif
+        double phase = oscPhase;
+        for (; i < count && freq[i] <= limit; ++i)
+        {
+            const float f = std::max (0.0f, freq[i]);
+            const double inc = (double) f * invSrOversampleD;
+            const double mid = phase + 4.5 * inc;
+            const double end = phase + inc * (double) oversample;
+            phase = end >= 1.0 ? end - 1.0 : end;
+            const float centre = (float) (mid >= 1.0 ? mid - 1.0 : mid);
+            const float avg = sinUnitPhase (centre) * sineScale (f * invSrOversample);
+            dst[i] = (avg + 0.0f) * gain * dst[i] * oscVelGain * oscGain;
+        }
+        oscPhase = phase;
+        return i;
+    }
+
+    float processOscillator (float freqHz)
+    {
+        if (step.freq != freqHz) updateOscStep (clampLocal (freqHz, 0.0f, maxOscFreq));
+        const double p0d = oscPhase;
+        const double incD = step.inc;
+        const double end = p0d + incD * (double) oversample;
+        // The inaudible band can span up to 64 turns in one sample.
+        if (step.silent)
+        {
+            oscPhase = end - (double) (int) end;
+            return 0.0f;
+        }
+        oscPhase = end >= 1.0 ? end - 1.0 : end;
+
+        // A boxcar spans +/- 3.5 steps about the midpoint. Reduce in
+        // double before rounding so wraparound does not lose phase bits.
+        const double mid = p0d + 4.5 * incD;
+        const float centre = (float) (mid >= 1.0 ? mid - 1.0 : mid);
+        const float sineAvg = wSine > 0.0f ? wSine * sinUnitPhase (centre) * step.sineScale : 0.0f;
+
+        float sum = 0.0f;
+        if (hasEdges)
+        {
+            // A linear ramp averages exactly to its centre. Only the shapes
+            // whose eight samples can reach a correction need substeps.
+            const float distance = std::fabs (centre - 0.5f);
+            bool loopSaw = wSaw > 0.0f, loopTri = wTri > 0.0f;
+            if (loopSaw && 0.5f - distance >= step.sawMargin)
+            {
+                sum = wSaw * 8.0f * (1.0f - 2.0f * centre);
+                loopSaw = false;
+            }
+            if (loopTri && std::fabs (distance - 0.25f) >= step.triMargin)
+            {
+                const float ramp = centre < 0.25f ? 4.0f * centre :
+                                   (centre < 0.75f ? 2.0f - 4.0f * centre : 4.0f * centre - 4.0f);
+                sum += wTri * 8.0f * ramp;
+                loopTri = false;
+            }
             if (loopSaw || loopTri)
-            {
-                for (int k = 0; k < oversample; ++k)
-                {
-                    pd += incD;
-                    if (pd >= 1.0) pd -= 1.0;
-                    const float p = (float) pd;
-
-                    if (loopTri) sum += wTri * triangleWave (p, triDt);
-                    if (loopSaw) sum += wSaw * (1.0f - 2.0f * p + polyBlep (p, sawDt));
-                }
-            }
-            else
-            {
-                pd += incD * (double) oversample;
-                if (pd >= 1.0) pd -= 1.0;
-            }
-            oscPhase = pd;
-        }
-        else
-        {
-            const double pd = p0d + incD * (double) oversample;
-            oscPhase = pd >= 1.0 ? pd - 1.0 : pd;
+                sum = edgeSum (p0d, sum, loopTri, loopSaw);
         }
 
-        // Fundamental-compensation gain and Nyquist fade factor are pure functions of f:
-        // cache the pair keyed on exact f equality (a hit reuses the identical computed
-        // floats, so output is bit-identical; settled pitches hit every sample).
-        float compGain, fadeFactor;
-        if (f == compCacheF)
-        {
-            compGain = compCacheGain;
-            fadeFactor = compCacheFade;
-        }
-        else
-        {
-            const float lf = fastLog2 (clampLocal (f, 300.0f, 20000.0f));
-            float compDb = 0.0f;
-            if (wSine > 0.0f) compDb += wSine * oscillatorFundamentalCompDb (0, lf);
-            if (wTri > 0.0f)  compDb += wTri * oscillatorFundamentalCompDb (1, lf);
-            if (wSaw > 0.0f)  compDb += wSaw * oscillatorFundamentalCompDb (2, lf);
-            compGain = fastExp2 (compDb * 0.16609640f);
-            fadeFactor = 1.0f - x * x * (3.0f - 2.0f * x);
-            compCacheF = f;
-            compCacheGain = compGain;
-            compCacheFade = fadeFactor;
-        }
-        return (sineAvg + sum * (1.0f / (float) oversample)) * compGain * fadeFactor;
+        return (sineAvg + sum * (1.0f / (float) oversample)) * compCacheGain * step.fade;
     }
 
     // Fundamental-level correction in dB, interpolated over log2(frequency) between the measured points.
-    static float oscillatorFundamentalCompDb (int wave, float log2Freq)
+    float fundamentalGain (float freq) const
     {
-        static constexpr float knots[] = { 8.2288187f, 9.9657843f, 11.5507468f, 12.2877124f, 12.9657843f, 13.5507468f, 13.9657843f, 14.2877124f }; // log2 of 300..20000 Hz
-        static constexpr float sineDb[] = { 0.07f, 0.07f, 0.06f, 0.06f, 0.06f, 0.07f, 0.11f, 0.18f };
+        alignas (32) static constexpr float knots[] = { 8.2288187f, 9.9657843f, 11.5507468f, 12.2877124f, 12.9657843f, 13.5507468f, 13.9657843f, 14.2877124f }; // log2 of 300..20000 Hz
+        static constexpr float sineDb[] = { sineBassDb, sineBassDb, 0.06f, 0.06f, 0.06f, 0.07f, 0.11f, 0.18f };
         static constexpr float triDb[]  = { 0.06f, 0.06f, 0.43f, 0.94f, 1.33f, 2.74f, 5.12f, 7.91f };
         static constexpr float sawDb[]  = { 0.15f, 0.42f, 1.56f, 3.43f, 5.21f, 7.10f, 7.15f, 7.21f };
-        const float* table = wave == 1 ? triDb : (wave == 2 ? sawDb : sineDb);
-        if (log2Freq <= knots[0]) return table[0];
-        for (int i = 0; i < 7; ++i)
+        // Each quarter octave from log2 8 to 14.5 contains at most
+        // one boundary. Build the starting intervals from the knots.
+        struct Index { unsigned char start[26]; };
+        alignas (32) static constexpr auto segments = [] {
+            Index index {};
+            for (int j = 0; j < 26; ++j)
+                while (index.start[j] < 6 && 8.0f + 0.25f * (float) j > knots[index.start[j] + 1])
+                    ++index.start[j];
+            return index;
+        }();
+        const float lf = fastLog2 (std::max (300.0f, std::min (freq, 20000.0f)));
+        // Below the 3 kHz knot, sine and triangle each have just
+        // one slope after their flat bass segment. No table fetches or
+        // octave shift are needed for the sub-decibel correction.
+        if (singleWave && primaryCurve < 2 && lf <= knots[2])
         {
-            if (log2Freq <= knots[i + 1])
-            {
-                const float t = (log2Freq - knots[i]) / (knots[i + 1] - knots[i]);
-                return table[i] + (table[i + 1] - table[i]) * t;
-            }
+            const float t = std::max (lf - knots[1], 0.0f) / (knots[2] - knots[1]);
+            const float sine = sineDb[1] + (sineDb[2] - sineDb[1]) * t;
+            const float tri = triDb[1] + (triDb[2] - triDb[1]) * t;
+            return exp2Fraction ((primaryCurve == 1 ? tri : sine) * 0.16609640f);
         }
-        return table[7];
+        int i = segments.start[(int) (lf * 4.0f) - 32];
+        if (lf > knots[i + 1]) ++i;
+
+        // Each row of eight floats fits in one ARM cache line. Pad the last
+        // interval with a unit width and zero slope for clamped input.
+        struct Curve
+        {
+            float value[8], delta[8];
+        };
+        static constexpr auto curve = [] (const float* values, float last = 0.0f) {
+            Curve result {};
+            for (int k = 0; k < 8; ++k)
+            {
+                result.value[k] = values[k];
+                if (k < 7) result.delta[k] = values[k + 1] - values[k];
+            }
+            result.delta[7] = last;
+            return result;
+        };
+        alignas (32) static constexpr Curve curves[] = { curve (sineDb), curve (triDb), curve (sawDb) };
+        alignas (32) static constexpr auto span = curve (knots, 1.0f);
+        const float t = std::max (lf - knots[i], 0.0f) / span.delta[i];
+        const auto lookup = [=](const Curve& c) { return c.value[i] + c.delta[i] * t; };
+#if defined(__arm__) && !defined(__ARM_FEATURE_FMA)
+        // ARMv7 VFPv3 rounds both products separately.
+        float db = lookup (curves[primaryCurve]);
+        if (! singleWave) db = wTri * lookup (curves[1]) + primaryWeight * db;
+#else
+        // Preserve the original accumulation order when a compiler
+        // can fuse the second product with the running sum.
+        float db = 0.0f;
+        if (wSine > 0.0f) db += wSine * lookup (curves[0]);
+        if (wTri > 0.0f)  db += wTri * lookup (curves[1]);
+        if (wSaw > 0.0f)  db += wSaw * lookup (curves[2]);
+#endif
+        // All corrections are positive and at most 7.91 dB. The
+        // nearest octave is 0 or 1. Use fastExp2's exact rounding.
+        const float x = db * 0.16609640f;
+        const bool octave = x + 0.5f >= 1.0f;
+        const float gain = exp2Fraction (octave ? x - 1.0f : x);
+        return octave ? gain + gain : gain;
     }
 
     static void smoothBlock (float& state, float target, float coef)
     {
+        if (state == target) return;
         state += (target - state) * coef;
         if (state > -1e-20f && state < 1e-20f) state = 0.0f;
+    }
+
+    // When a control pole stalls just short of a hard pan or noise
+    // solo, use the exact endpoint. Keep the normal glide until then.
+    static void smoothBalance (float& state, float target, float coef)
+    {
+        const float before = state;
+        smoothBlock (state, target, coef);
+        if (state == before && std::fabs (target) == 1.0f) state = target;
     }
 
     // One control-tick step of every block-smoothed parameter, with the precomputed
@@ -1105,103 +1600,360 @@ private:
         smoothBlock (sModRate, effectiveModRate(), coef);
         smoothBlock (sCutoff, params.noiseFiltFreq, coef);
         smoothBlock (sQ, params.noiseQ, coef);
-        smoothBlock (sMix, params.mix, coef);
+        smoothBalance (sMix, params.mix, coef);
         smoothBlock (sDist, params.distort, coef);
         smoothBlock (sEqFreq, params.eqFreq, coef);
+        // Landing just below the half-dB threshold would leave the
+        // equalizer bypassed indefinitely after a live edit.
+        const float before = sEqGain;
         smoothBlock (sEqGain, params.eqGainDb, coef);
+        if (sEqGain == before) sEqGain = params.eqGainDb;
         smoothBlock (sLevel, params.levelDb, coef);
-        smoothBlock (sPan, params.pan, coef);
-        // Pitch targets are chased per sample in renderBlock straight from params (as the
+        // The finite-precision pole can stall just above the mute detent.
+        if (params.levelDb <= -60.0f && sLevel < -59.99f) sLevel = -60.0f;
+        smoothBalance (sPan, params.pan, coef);
+        // Pitch targets are chased per sample in renderFrequencies straight from params (as the
         // pre-tick engine did): a per-sample pole is split-invariant by construction, and
         // chasing the live target keeps knob moves sample-aligned with the reference.
     }
 
-    void renderBlock (float* outL, float* outR, int numSamples)
+#if defined(__arm__) && defined(__ARM_NEON)
+    // One lane per channel. ARMv7 NEON always rounds to nearest and flushes
+    // subnormals, so other FP modes use the scalar mixer.
+    static bool neonMode()
     {
-        const bool stereoNoise = params.noiseStereo;
-        const bool eqOn = std::fabs (clampLocal (sEqGain, -40.0f, 40.0f)) >= 0.5f;
-        const float freqTarget = params.oscFreqHz;
-        const float modAmtTarget = effectiveModAmount();
-        const float oscGain = oscNorm * oscMixGain;
-        const float noiseScale = noiseVelGain * noiseLevelComp * kNoiseGain * noiseFiltGain * noiseMixGain;
-        const float gainL = levelGain * panLGain;
-        const float gainR = levelGain * panRGain;
+        uint32_t fpscr;
+        __asm__ volatile ("vmrs %0, fpscr" : "=r" (fpscr));
+        return (fpscr & (7u << 22)) == (1u << 24);
+    }
 
-        for (int i = 0; i < numSamples; ++i)
+    template <bool driveOn, bool strong>
+    void mixStereo (float* outL, float* outR, int count, const float* oscillator, const float* noiseGain)
+    {
+        uint32x2_t rng = { noiseStateL, noiseStateR };
+        float32x2_t ic1 = vld1_f32 (nfZ1), ic2 = vld1_f32 (nfZ2);
+        float32x2_t z1 = vld1_f32 (eqZ1), z2 = vld1_f32 (eqZ2);
+        const float32x2_t gains = { gainL, gainR };
+        const auto one = vdup_n_f32 (1.0f);
+        // Load both lanes once. Vector operands let the A9 compiler
+        // keep coefficients in NEON registers across the sample loop.
+        const bool useEq = eqOn;
+        const float limit = strong ? 1.0f : distClipLimit;
+        const auto high = vdup_n_f32 (limit), low = vdup_n_f32 (-limit);
+        const auto damping = vld1_dup_f32 (&svfDamping);
+        const auto a2 = vld1_dup_f32 (&svfA2);
+        const auto g = vld1_dup_f32 (&svfG);
+        const auto inputWeight = vld1_dup_f32 (&svfCIn);
+        const auto bandWeight = vld1_dup_f32 (&svfCV1);
+        const auto lowWeight = vld1_dup_f32 (&svfCV2);
+        const auto eqDamp = vld1_dup_f32 (&eqDamping);
+        const auto eqCoef = vld1_dup_f32 (&eqA2);
+        const auto eqInc = vld1_dup_f32 (&eqStep);
+        const auto wet = vld1_dup_f32 (&eqWet);
+        const auto correction = vld1_dup_f32 (&distOutCorr);
+        const auto drive = vld1_dup_f32 (&distDrive);
+        const auto makeup = vld1_dup_f32 (&distGain);
+        const auto bias = vld1_dup_f32 (&distDcBias);
+        for (int i = 0; i < count; ++i)
         {
-            // Per-sample pole toward the live pitch targets (split-invariant: the state
-            // advances once per sample regardless of host call boundaries).
-            const float freq = smooth (sFreq, freqTarget);
-            const float modAmt = smooth (sModAmt, modAmtTarget);
+            rng = vmla_u32 (vdup_n_u32 (1013904223u), rng, vdup_n_u32 (1664525u));
+            const auto noise = vsub_f32 (vcvt_n_f32_u32 (vshr_n_u32 (rng, 9), 22), one);
+            const auto delta = vmul_f32 (vmls_f32 (vsub_f32 (noise, ic2), ic1, damping), a2);
+            const auto v1 = vadd_f32 (ic1, delta);
+            const auto lowDelta = vmul_f32 (v1, g);
+            const auto v2 = vadd_f32 (ic2, lowDelta);
+            ic1 = vadd_f32 (ic1, vadd_f32 (delta, delta));
+            ic2 = vadd_f32 (ic2, vadd_f32 (lowDelta, lowDelta));
+            const auto filtered = vmla_f32 (vmla_f32 (vmul_f32 (noise, inputWeight), v1, bandWeight), v2, lowWeight);
+            auto x = vmla_f32 (vld1_dup_f32 (oscillator + i), filtered, vld1_dup_f32 (noiseGain + i));
 
-            float l = 0.0f, r = 0.0f;
-            if (active)
+            if (driveOn)
             {
-                const float oscEnvV = processExpEnv (oscEnv);
-                const bool noiseWasActive = ! noiseEnv.done;
-                const float noiseEnvV = processNoiseEnv();
-                const float modSig = processPitchMod();
-
-                const float pitchSemitones = modAmt * modVelGain * modSig;
-                // Silent modulation -> multiplier is exactly 1 (no exp2 needed; identical bits).
-                const float pitchMult = pitchSemitones == 0.0f ? 1.0f : fastExp2 (pitchSemitones * (1.0f / 12.0f));
-                // measured against original: sine peaks at 0.303 full-scale with level 0;
-                // triangle/saw are RMS-matched to the sine in the original, noise is scaled separately
-                const float oscPart = processOscillator (freq * noteTranspose * pitchMult) * oscEnvV * oscVelGain * oscGain;
-                const float nS = noiseEnvV * noiseScale;
-
-                // Microtonic order: mix -> distortion -> EQ. With mono noise both channels are identical
-                // up to the pan gains, so the chain runs once.
-                if (stereoNoise)
-                {
-                    float noiseL = 0.0f, noiseR = 0.0f;
-                    if (noiseWasActive)
-                    {
-                        noiseL = processNoiseFilter (nextNoise (noiseStateL), nfZ1[0], nfZ2[0]);
-                        noiseR = processNoiseFilter (nextNoise (noiseStateR), nfZ1[1], nfZ2[1]);
-                    }
-                    l = applyDistortion (oscPart + noiseL * nS);
-                    r = applyDistortion (oscPart + noiseR * nS);
-                    if (eqOn)
-                    {
-                        l = processBiquad (l, eqB0, eqB1, eqB2, eqA1, eqA2, eqZ1[0], eqZ2[0]);
-                        r = processBiquad (r, eqB0, eqB1, eqB2, eqA1, eqA2, eqZ1[1], eqZ2[1]);
-                    }
-                }
+                const auto in = vmul_f32 (x, vdup_n_f32 (1.0f / 0.303f));
+                const auto offset = vdup_n_f32 (1.0f / 3.0f);
+                const auto biased = vsub_f32 (strong ? vmul_f32 (in, drive) : in, offset);
+                const auto xc = vmax_f32 (low, vmin_f32 (biased, high));
+                const auto curve = vmls_f32 (vabs_f32 (xc), xc, xc);
+                if (strong)
+                    x = vmul_f32 (vmla_f32 (vdup_n_f32 (11.0f / 27.0f), xc, vadd_f32 (curve, one)), correction);
                 else
-                {
-                    float noise = 0.0f;
-                    if (noiseWasActive)
-                        noise = processNoiseFilter (nextNoise (noiseStateL), nfZ1[0], nfZ2[0]);
-                    l = applyDistortion (oscPart + noise * nS);
-                    if (eqOn)
-                    {
-                        l = processBiquad (l, eqB0, eqB1, eqB2, eqA1, eqA2, eqZ1[0], eqZ2[0]);
-                        eqZ1[1] = eqZ1[0]; // keep the right-channel state in step in case stereo noise is switched on
-                        eqZ2[1] = eqZ2[0];
-                    }
-                    r = l;
-                }
+                    x = vmul_f32 (vsub_f32 (vmul_f32 (xc, vmla_f32 (one, curve, drive)), bias), makeup);
+                x = vmul_f32 (x, vdup_n_f32 (0.303f));
+            }
+            if (useEq)
+            {
+                const auto eqDelta = vmul_f32 (vmls_f32 (vsub_f32 (x, z2), z1, eqDamp), eqCoef);
+                const auto band = vadd_f32 (z1, eqDelta);
+                z1 = vadd_f32 (z1, vadd_f32 (eqDelta, eqDelta));
+                z2 = vmla_f32 (z2, band, eqInc);
+                x = vmla_f32 (x, band, wet);
+            }
+            x = vmul_f32 (x, gains);
+            vst1_lane_f32 (outL + i, x, 0);
+            vst1_lane_f32 (outR + i, x, 1);
+        }
+        noiseStateL = vget_lane_u32 (rng, 0);
+        noiseStateR = vget_lane_u32 (rng, 1);
+        vst1_f32 (nfZ1, ic1);
+        vst1_f32 (nfZ2, ic2);
+        vst1_f32 (eqZ1, z1);
+        vst1_f32 (eqZ2, z2);
+    }
 
-                l *= gainL;
-                r *= gainR;
+    // The same octave reduction and polynomial as fastExp2, four
+    // independent pitch samples at a time. No horizontal rounding.
+    static float32x4_t pitchRatios (float32x4_t octaves)
+    {
+        const auto x = vmaxq_f32 (vdupq_n_f32 (-60.0f), vminq_f32 (octaves, vdupq_n_f32 (60.0f)));
+        // Copy each sign bit onto 0.5, exactly like scalar copysign.
+        const auto sign = vandq_u32 (vreinterpretq_u32_f32 (x), vdupq_n_u32 (0x80000000u));
+        const auto half = vreinterpretq_f32_u32 (vorrq_u32 (sign, vreinterpretq_u32_f32 (vdupq_n_f32 (0.5f))));
+        const auto i = vcvtq_s32_f32 (vaddq_f32 (x, half));
+        const auto f = vsubq_f32 (x, vcvtq_f32_s32 (i));
+        auto p = vmlaq_f32 (vdupq_n_f32 (expC5), f, vdupq_n_f32 (expC6));
+        p = vmlaq_f32 (vdupq_n_f32 (expC4), f, p);
+        p = vmlaq_f32 (vdupq_n_f32 (expC3), f, p);
+        p = vmlaq_f32 (vdupq_n_f32 (expC2), f, p);
+        p = vmlaq_f32 (vdupq_n_f32 (expC1), f, p);
+        p = vmlaq_f32 (vdupq_n_f32 (1.0f), f, p);
+        return vreinterpretq_f32_s32 (vaddq_s32 (vreinterpretq_s32_f32 (p), vshlq_n_s32 (i, 23)));
+    }
+#endif
 
-                if ((oscEnv.done || oscEnvV <= 0.0f) && noiseEnv.done)
+    void renderFrequencies (float* freq, int oscCount)
+    {
+        const float freqTarget = params.oscFreqHz;
+        const bool moving = sFreq != freqTarget || sModAmt != modAmtTarget;
+        float baseHz = freqTarget * noteTranspose;
+        float depth = modAmtTarget * modVelGain;
+        if (!oscCount) return;
+        renderPitchMod (freq, oscCount);
+
+        int i = 0;
+        if (!moving)
+        {
+            if (depth == 0.0f)
+            {
+                std::fill (freq, freq + oscCount, baseHz);
+                return;
+            }
+#if defined(__arm__) && defined(__ARM_NEON)
+            if (oscCount >= 4 && neonMode())
+            {
+                const auto amount = vdupq_n_f32 (depth);
+                const auto octave = vdupq_n_f32 (1.0f / 12.0f);
+                const auto base = vdupq_n_f32 (baseHz);
+                for (; i + 4 <= oscCount; i += 4)
                 {
-                    active = false;
-                    l = r = 0.0f;
+                    const auto st = vmulq_f32 (vld1q_f32 (freq + i), amount);
+                    const auto ratio = pitchRatios (vmulq_f32 (st, octave));
+                    vst1q_f32 (freq + i, vmulq_f32 (ratio, base));
                 }
             }
-
-            outL[i] = l;
-            outR[i] = r;
+#endif
         }
+        for (; i < oscCount; ++i)
+        {
+            if (moving)
+            {
+                // A tiny edit step can round back to the previous float
+                // indefinitely. Finish that glide on the requested pitch.
+                const float previous = sFreq;
+                smooth (sFreq, freqTarget);
+                if (sFreq == previous) sFreq = freqTarget;
+                baseHz = sFreq * noteTranspose;
+                depth = smooth (sModAmt, modAmtTarget) * modVelGain;
+            }
+            const float st = depth * freq[i];
+            freq[i] = baseHz * fastExp2 (st * (1.0f / 12.0f));
+        }
+    }
+
+    // Interpolate only an actual live level edit. A trigger always starts
+    // at full target gain. Use the tick phase across host event splits.
+    int renderLevelRamp (float* outL, float* outR, int n)
+    {
+        gainL = panLGain;
+        gainR = panRGain;
+        const int rendered = renderBlock (outL, outR, n);
+        gainL = levelGain * panLGain;
+        gainR = levelGain * panRGain;
+        const float stepGain = (levelGain - levelFrom) / controlBlockSize;
+        for (int i = 0; i < rendered; ++i)
+        {
+            const float gain = levelFrom + (float) (ctlPhase + i) * stepGain;
+            outL[i] *= gain;
+            if (outR != outL) outR[i] *= gain;
+        }
+        return rendered;
+    }
+
+    // In both renderBlock and mixMono the output buffers are external
+    // to the voice. Qualify only this, so the compiler can keep gains and
+    // filter coefficients in registers without assuming separate outputs.
+    // Keeping the mono mixer out of line also limits register pressure.
+    template <bool useEq>
+#if defined(__arm__) && defined(__GNUC__)
+    __attribute__((noinline))
+#endif
+    void mixMono (float* outL, float* outR, int count, int noiseCount, const float* oscillator, const float* noiseGain)
+#if defined(__arm__) && defined(__GNUC__)
+        __restrict__
+#endif
+    {
+        // Run the mono chain once. Keep integrators local until the
+        // span is complete, then mirror EQ history for stereo edits.
+        float ic1 = nfZ1[0], ic2 = nfZ2[0], z1 = eqZ1[0], z2 = eqZ2[0];
+        uint32_t state = noiseStateL;
+        const auto output = [&](int i, float input) {
+            float x = applyDistortion (input);
+            if (useEq) x = processEq (x, z1, z2);
+            outL[i] = x * gainL;
+            outR[i] = x * gainR;
+        };
+        for (int i = 0; i < noiseCount; ++i)
+        {
+            const float noise = processNoiseFilter (nextNoise (state), ic1, ic2);
+            output (i, oscillator[i] + noise * noiseGain[i]);
+        }
+        for (int i = noiseCount; i < count; ++i)
+            output (i, oscillator[i] + 0.0f);
+        noiseStateL = state;
+        nfZ1[0] = ic1;
+        nfZ2[0] = ic2;
+        if (useEq)
+        {
+            eqZ1[0] = eqZ1[1] = z1;
+            eqZ2[0] = eqZ2[1] = z2;
+        }
+    }
+
+    int renderBlock (float* outL, float* outR, int numSamples)
+#if defined(__arm__) && defined(__GNUC__)
+        __restrict__
+#endif
+    {
+        const bool stereoNoise = params.noiseStereo || stereoWidth != 0;
+        const bool changingWidth = stereoWidth != (params.noiseStereo ? stereoRamp : 0);
+        // Stage the independent pitch/oscillator and noise paths separately.
+        // The last active sample consumes all its noise draws even when
+        // the output is then forced to zero.
+        float oscillator[renderCapacity], scratch[renderCapacity];
+        const int oscCount = renderExp<false> (oscEnv, oscillator, numSamples, 1.0f);
+        float* const freq = scratch;
+        renderFrequencies (freq, oscCount);
+        if (oscGain == 0.0f)
+        {
+            // Preserve the phase a mix edit may reveal. No waveform,
+            // correction width or output gain is needed while muted.
+            for (int i = 0; i < oscCount; ++i)
+            {
+                const double inc = clampLocal (freq[i], 0.0f, maxOscFreq) * invSrOversampleD;
+                const double end = oscPhase + inc * (double) oversample;
+                oscPhase = end - (double) (int) end;
+            }
+            std::fill (oscillator, oscillator + oscCount, 0.0f);
+        }
+        else
+        {
+            int i = 0;
+            if (! hasEdges && oscCount && freq[0] <= flatCompLimit)
+                i = renderBassSine (oscillator, freq, oscCount);
+            const float velocity = oscVelGain, gain = oscGain;
+            for (; i < oscCount; ++i)
+                oscillator[i] = processOscillator (freq[i]) * oscillator[i] * velocity * gain;
+        }
+        // Pitch samples have been consumed. Reuse those lines for the
+        // noise envelope. Only the filtered random modulator carries its
+        // history past the oscillator tail into the next hit.
+        float* const noiseGain = scratch;
+        const int noiseCount = renderNoiseEnv (noiseGain, numSamples);
+        const int count = std::max (oscCount, noiseCount);
+        if (noiseCount > oscCount)
+        {
+            if (pitchMode() == 2 && filterModNoise)
+                renderPitchMod (oscillator + oscCount, noiseCount - oscCount);
+            std::fill (oscillator + oscCount, oscillator + noiseCount, 0.0f);
+        }
+        active = oscEnv.decayLeft > 0 || ! noiseEnv.done;
+
+        if (stereoNoise)
+        {
+            int i = 0;
+#if defined(__arm__) && defined(__ARM_NEON)
+            // Preserve the vector path through the last noise sample, even
+            // when an oscillator tail continues to the end of this span.
+            if (! changingWidth && noiseCount >= 4 && neonMode())
+            {
+                if (distAmount <= 0.01f)
+                    mixStereo<false, false> (outL, outR, noiseCount, oscillator, noiseGain);
+                else if (distStrong)
+                    mixStereo<true, true> (outL, outR, noiseCount, oscillator, noiseGain);
+                else
+                    mixStereo<true, false> (outL, outR, noiseCount, oscillator, noiseGain);
+                i = noiseCount;
+            }
+#endif
+            const int mixed = changingWidth ? count : noiseCount;
+            for (; i < mixed; ++i)
+            {
+                const bool noiseWasActive = i < noiseCount;
+                const float oscPart = oscillator[i], nS = noiseWasActive ? noiseGain[i] : 0.0f;
+                float noiseL = 0.0f, noiseR = 0.0f;
+                if (noiseWasActive)
+                {
+                    noiseL = processNoiseFilter (nextNoise (noiseStateL), nfZ1[0], nfZ2[0]);
+                    noiseR = processNoiseFilter (nextNoise (noiseStateR), nfZ1[1], nfZ2[1]);
+                }
+                float l = applyDistortion (oscPart + noiseL * nS);
+                // Once noise ends the shapers share an input, but EQ histories may differ.
+                float r = noiseWasActive ? applyDistortion (oscPart + noiseR * nS) : l;
+                if (eqOn)
+                {
+                    l = processEq (l, eqZ1[0], eqZ2[0]);
+                    r = processEq (r, eqZ1[1], eqZ2[1]);
+                }
+                if (changingWidth)
+                {
+                    // Fade the processed right channel before pan. The first
+                    // sample continues the old signal, even on a reversal.
+                    if (stereoWidth < stereoRamp)
+                    {
+                        const float x = (float) stereoWidth * invStereoRamp;
+                        const float width = x * x * (3.0f - 2.0f * x);
+                        r = l + (r - l) * width;
+                    }
+                    stereoWidth += params.noiseStereo ? 1 : -1;
+                }
+                outL[i] = l * gainL;
+                outR[i] = r * gainR;
+            }
+            // The oscillator feeds both channels after the stereo noise
+            // ends. Their EQ histories can still differ.
+            for (; i < count; ++i)
+            {
+                const float x = applyDistortion (oscillator[i] + 0.0f);
+                const float l = eqOn ? processEq (x, eqZ1[0], eqZ2[0]) : x;
+                const float r = eqOn ? processEq (x, eqZ1[1], eqZ2[1]) : x;
+                outL[i] = l * gainL;
+                outR[i] = r * gainR;
+            }
+        }
+        else
+        {
+            if (eqOn) mixMono<true> (outL, outR, count, noiseCount, oscillator, noiseGain);
+            else mixMono<false> (outL, outR, count, noiseCount, oscillator, noiseGain);
+        }
+        if (! active)
+        {
+            std::fill (outL + count - 1, outL + numSamples, 0.0f);
+            std::fill (outR + count - 1, outR + numSamples, 0.0f);
+        }
+        return count;
     }
 
     float smooth (float& state, float target) const
     {
-        // No denormal snap: sub-1e-6 semitone error rounds to pitchMult exactly 1.0f, so
-        // dropping the guard is output-bit-identical (verified by ARM hash + desktop A/B).
         state += (target - state) * smoothCoef;
         return state;
     }
@@ -1209,26 +1961,31 @@ private:
     double sr = 44100.0;
     Params params;
 
-    int note = 60;
-    float vel = 0.0f;
     bool active = false;
 
     float noiseLevelComp = 1.0f;
     float noteTranspose = 1.0f;
     float invSrOversample = 1.0f / (44100.0f * 8.0f);
-    float fadeStart = 21168.0f, fadeDenom = 0.0f; // set in prepare()
-    float compCacheF = -1.0f, compCacheGain = 1.0f, compCacheFade = 1.0f; // keyed on exact f == -1 never (f>=0)
+    float maxOscFreq = 44100.0f * 64.0f;
+    float fadeStart = 21168.0f, fadeDenom = 882.0f; // set in prepare()
+    float compCacheF = -1.0f, compCacheGain = 1.0f, flatCompLimit = 999.0f;
     double invSrOversampleD = 1.0 / (44100.0 * 8.0);
     float smoothCoefBlock = 0.01f;
+    int stereoWidth = 0, stereoRamp = 67;
+    float invStereoRamp = 1.0f / 67.0f;
     int ctlPhase = 0; // samples into the current control tick; 0 at noteOn/reset/idle
-    float controlKey[12] = {};
+    struct ControlKey
+    {
+        float cutoff, q, mode, eqFreq, eqGain, distortion, mix, level, pan, modRate, wave, modShape;
+    };
+    ControlKey controlKey {};
     bool controlKeyValid = false;
+    bool firstTick = true, liveEdit = false, panOnly = false;
     float wSine = 1.0f, wTri = 0.0f, wSaw = 0.0f, oscNorm = 0.303f;
     float svfCIn = 0.0f, svfCV1 = 0.0f, svfCV2 = 1.0f;
     double oscPhase = 0.0;
-    float modEnv = 0.0f;
-    float modLfoS = 1.0f, modLfoC = 0.0f;
-    int modLfoRenormCounter = 0;
+    double modEnv = 0.0;
+    double modLfoS = 1.0, modLfoC = 0.0;
     float randomModState = 0.0f;
     float randomModGain = 1.0f;
 
@@ -1236,6 +1993,7 @@ private:
     ExpEnv noiseExpEnv;
     NoiseEnvState noiseEnv;
     ClapState clap;
+    float burstDecayCoef = 1.0f;
 
     uint32_t noiseStateL = 22222u;
     uint32_t noiseStateR = 0x6d2b79f5u;
@@ -1243,24 +2001,32 @@ private:
 
     float oscVelGain = 1.0f, noiseVelGain = 1.0f, modVelGain = 1.0f;
 
-    // noise SVF coefficients/state (nfZ = integrator ic1/ic2) and EQ biquad
-    float svfG = 0.0f, svfK = 1.0f, svfA1 = 1.0f, svfA2 = 0.0f, svfA3 = 0.0f;
-    float filtW0 = 1.0f, filtW1 = 0.0f, filtW2 = 0.0f;
-    float eqB0 = 1.0f, eqB1 = 0.0f, eqB2 = 0.0f, eqA1 = 0.0f, eqA2 = 0.0f;
+    // noise SVF coefficients/state (nfZ = integrator ic1/ic2) and peaking EQ
+    float svfG = 0.0f, svfDamping = 0.0f, svfA2 = 0.0f;
+    float eqDamping = 1.0f, eqA2 = 0.0f, eqStep = 0.0f, eqWet = 0.0f;
     float nfZ1[2] = {}, nfZ2[2] = {};
     float eqZ1[2] = {}, eqZ2[2] = {};
 
     // control-block derived state
     float oscMixGain = 1.0f, noiseMixGain = 0.0f;
     float noiseFiltGain = 1.0f;
+    float levelFrom = 1.0f;
     float levelGain = 1.0f, panLGain = 0.70710678f, panRGain = 0.70710678f;
-    float modDecayCoef = 1.0f, modRotS = 0.0f, modRotC = 1.0f, randomModAlpha = 0.0f;
-    float mfB0 = 1.0f, mfB1 = 0.0f, mfB2 = 0.0f, mfA1 = 0.0f, mfA2 = 0.0f;
+    double modDecayCoef = 1.0, modRotS = 0.0, modRotC = 1.0;
+    bool filterModNoise = false;
+    float mfA1 = 1.0f, mfA2 = 0.0f, mfA3 = 0.0f;
     float mfZ1 = 0.0f, mfZ2 = 0.0f;
     float distOutCorr = 1.0f;
     float distAmount = 0.0f, distDrive = 0.0f, distGain = 1.0f;
     float distClipLimit = 0.0f, distDcBias = 0.0f;
     bool distStrong = false;
+
+    float modAmtTarget = 0.0f;
+    float oscGain = 0.0f, noiseScale = 0.0f, gainL = 1.0f, gainR = 1.0f;
+    float primaryWeight = 1.0f;
+    unsigned char primaryCurve = 0;
+    bool singleWave = true;
+    bool hasEdges = false, eqOn = false;
 
     float smoothCoef = 0.01f;
     float sFreq = 100.0f, sModAmt = 0.0f, sModRate = 353.33f;
