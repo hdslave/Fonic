@@ -315,7 +315,7 @@ private:
     static int jminLocal (int a, int b) { return a < b ? a : b; }
     static float jminFloat (float a, float b) { return a < b ? a : b; }
     static float clampLocal (float x, float lo, float hi) { return x < lo ? lo : (x > hi ? hi : x); }
-    static float dbToGain (float db) { return (float) std::pow (10.0f, db / 20.0f); }
+    static float dbToGain (float db) { return fastExp2 (db * 0.16609640f); } // 10^(db/20) = 2^(db*log2(10)/20)
 
     // floor() without a libm call (floorf is a function call on ARMv7 without SSE4.1); |x| < 2^31.
     static float floorFast (float x) { const int i = (int) x; return (float) (i - (x < (float) i ? 1 : 0)); }
@@ -350,6 +350,17 @@ private:
         const float z = (m - 1.0f) / (m + 1.0f);
         const float z2 = z * z;
         return (float) e + 2.88539008f * z * (1.0f + z2 * (1.0f / 3.0f + z2 * (0.2f + z2 * (1.0f / 7.0f + z2 * (1.0f / 9.0f)))));
+    }
+
+    // sqrt for control-rate gains: exp2(log2(x)*0.5), ~1e-4 relative — plenty for a gain.
+    static float fastSqrt (float x) { return x <= 0.0f ? 0.0f : fastExp2 (0.5f * fastLog2 (x)); }
+
+    // tan(pi*t) for t in [0, 0.45] via the fast sine/cosine pair (half-turns: sin(pi*t)
+    // is fastSinTurns(t/2)). The noise filter clamps freq to 0.45*sr, so t stays clear
+    // of the pi/2 singularity.
+    static float fastTanPi (float t)
+    {
+        return fastSinTurns (t * 0.5f) / fastSinTurns (t * 0.5f + 0.25f);
     }
 
     // Accurate sine for a phase in turns, without calling libm per sample.
@@ -622,6 +633,9 @@ private:
 
     // Exact white-noise power of one RBJ/TPT-equivalent filter mode, from the
     // denominator autocorrelation. Used for per-mode power normalization.
+    // Double on purpose: at low cutoffs r0 is ~1e6 and the power sum cancels
+    // catastrophically in float (measured rel. error 1e4 at 20 Hz). Control-rate
+    // only (coefficient redesign), so the double cost is off the per-sample path.
     static double noisePowerForMode (int mode, double freq, double q, double sampleRate)
     {
         const double w0 = 6.2831853071795864769 * freq / sampleRate;
@@ -665,7 +679,7 @@ private:
         // for, float and double realizations measure the same within the bench's
         // A/B tolerance, and float runs at full VFP speed on the SP-16's Cortex-A9
         // softfp pipeline (doubles there are multi-instruction library sequences).
-        const float g = (float) std::tan (3.14159265358979323846 * (double) freq / sr);
+        const float g = fastTanPi (freq / (float) sr);
         const float k = 1.0f / q;
         svfG = g;
         svfK = k;
@@ -697,8 +711,8 @@ private:
         // near 10 kHz, half that near q=0.2, and is negligible below a few hundred Hz.
         if (q < 0.5f)
         {
-            const float highBand = (float) std::sqrt (clampLocal (freq / 9500.0f, 0.0f, 1.0f));
-            const float deficitDb = 0.5f * (float) std::pow (0.5f / q, 1.5f) * highBand;
+            const float highBand = fastSqrt (clampLocal (freq / 9500.0f, 0.0f, 1.0f));
+            const float deficitDb = 0.5f * fastExp2 (1.5f * fastLog2 (0.5f / q)) * highBand;
             noiseFiltGain *= dbToGain (-deficitDb);
         }
 
@@ -707,7 +721,7 @@ private:
         if (q > 30.0f && freq < 200.0f)
         {
             const float lowBand = clampLocal ((200.0f - freq) / 100.0f, 0.0f, 1.0f);
-            const float resonance = clampLocal ((float) std::log2 (q / 30.0f) / 6.0f, 0.0f, 1.0f);
+            const float resonance = clampLocal (fastLog2 (q / 30.0f) / 6.0f, 0.0f, 1.0f);
             noiseFiltGain *= dbToGain (4.5f * resonance * lowBand);
         }
     }
@@ -730,11 +744,11 @@ private:
         freq = clampLocal (freq, 20.0f, (float) sr * 0.45f);
         gainDb = clampLocal (gainDb, -40.0f, 40.0f);
         const float A = dbToGain (gainDb * 0.5f); // amplitude gain for the RBJ peaking filter
-        const float w0 = twoPi * freq / (float) sr;
+        const float turns = freq / (float) sr;
         // Boosts measure as Q=0.5, while cuts measure as a narrower Q=2.
         const float q = gainDb < 0.0f ? 2.0f : 0.5f;
-        const float alpha = (float) std::sin (w0) / (2.0f * q);
-        const float cw = (float) std::cos (w0);
+        const float alpha = fastSinTurns (turns) / (2.0f * q);
+        const float cw = fastSinTurns (turns + 0.25f);
         const float a0 = 1.0f + alpha / A;
 
         eqB0 = (1.0f + alpha * A) / a0;
