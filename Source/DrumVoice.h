@@ -1100,6 +1100,8 @@ private:
     {
         const bool stereoNoise = params.noiseStereo;
         const bool eqOn = std::fabs (clampLocal (sEqGain, -40.0f, 40.0f)) >= 0.5f;
+        const float freqTarget = params.oscFreqHz;
+        const float modAmtTarget = effectiveModAmount();
         const float oscGain = oscNorm * oscMixGain;
         const float noiseScale = noiseVelGain * noiseLevelComp * kNoiseGain * noiseFiltGain * noiseMixGain;
         const float gainL = levelGain * panLGain;
@@ -1109,8 +1111,8 @@ private:
         {
             // Per-sample pole toward the live pitch targets (split-invariant: the state
             // advances once per sample regardless of host call boundaries).
-            const float freq = smooth (sFreq, params.oscFreqHz);
-            const float modAmt = smooth (sModAmt, effectiveModAmount());
+            const float freq = smooth (sFreq, freqTarget);
+            const float modAmt = smooth (sModAmt, modAmtTarget);
 
             float l = 0.0f, r = 0.0f;
             if (active)
