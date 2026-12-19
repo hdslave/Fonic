@@ -205,6 +205,46 @@ int main() {
         r.p->stop_processing(r.p); r.p->deactivate(r.p); r.p->destroy(r.p);
     }
 
+    // Scenario C: host value wins over a queued screen report for the same row.
+    // Screen queues a drag value for noiseFiltFreq; the SAME block carries a host PARAM_VALUE
+    // for that id. The queued screen VALUE must be dropped (host copy stays on host value);
+    // BEGIN/END boundaries may still pass. The engine value must be the host's afterwards.
+    {
+        Run r; make(r, sr);
+        const auto* scr = (const sixteen_plugin_screen_t*) r.p->get_extension(r.p, "org.sixteen.screen/2");
+        CHECK(scr != nullptr, "screen v2 present (C)");
+        if (scr) {
+            std::vector<uint32_t> pixels(780 * 285, 0);
+            scr->on_open(r.p, 780, 285);
+            sixteen_screen_surface_t surf{};
+            surf.struct_size = sizeof surf; surf.version = 2;
+            surf.pixels = pixels.data(); surf.width = 780; surf.height = 285; surf.stride = 780;
+            sixteen_screen_rect_t dirty[16];
+            scr->render(r.p, &surf, true, dirty, 16);
+
+            // Screen drag: queues Begin + Value(screen) (+ End on lift).
+            CHECK(scr->touch(r.p, 0, 600, 96), "touch down consumed (C)");
+            CHECK(scr->touch(r.p, 1, 640, 96), "drag consumed (C)");
+            CHECK(scr->touch(r.p, 2, 640, 96), "lift consumed (C)");
+
+            // Host sets the SAME param (id 8, noiseFiltFreq) to 0.25 in the next block.
+            clap_event_param_value_t pv{};
+            pv.header = {sizeof pv, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0};
+            pv.param_id = 8; pv.note_id = -1; pv.port_index = -1; pv.channel = -1; pv.key = -1; pv.value = 0.25;
+            r.host.list.push_back(&pv.header);
+            r.process(64);
+
+            int staleVals = 0;
+            for (auto& v : r.host.vals)
+                if (v.param_id == 8 && std::fabs(v.value - 0.25) > 1e-12) ++staleVals;
+            CHECK(staleVals == 0, "no stale screen VALUE told for host-set row (C, stale %d, vals %zu)", staleVals, r.host.vals.size());
+            const double engine = paramVal(r.p, 8);
+            CHECK(std::fabs(engine - 0.25) < 1e-12, "engine plays host value (C, got %f)", engine);
+            scr->on_close(r.p);
+        }
+        r.p->stop_processing(r.p); r.p->deactivate(r.p); r.p->destroy(r.p);
+    }
+
     clap_entry.deinit();
     std::printf(failures ? "pass3 test FAILED (%d)\n" : "pass3 test passed\n", failures);
     return failures ? 1 : 0;

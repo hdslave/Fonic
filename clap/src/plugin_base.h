@@ -134,7 +134,11 @@ class PluginBase
 
   private:
     void syncParams();                                    // [audio] picks up values the main thread set
-    bool sendScreenEdits(const clap_output_events_t* out); // [audio] reports the screen's edits; false if refused
+    bool sendScreenEdits(const clap_output_events_t* out, uint64_t dropRows = 0); // [audio] reports the screen's edits; false if refused
+    // Rows the host itself sets in `in` (PARAM_VALUEs): a queued screen report for such a row is older
+    // than the host's value, so telling it would leave the host's copy on the stale value while the
+    // engine plays the host's. sendScreenEdits drops those VALUEs (gesture boundaries still pass).
+    uint64_t hostRows(const clap_input_events_t* in) const;
     void setFromHost(uint32_t index, double value);
     double clamp(uint32_t index, double value) const;
     bool saveState(const clap_ostream_t* stream) const;

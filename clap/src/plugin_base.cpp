@@ -130,7 +130,25 @@ void PluginBase::editFromScreen(uint32_t index, double v, Gesture gesture)
         host_->request_process(host_);
 }
 
-bool PluginBase::sendScreenEdits(const clap_output_events_t* out)
+uint64_t PluginBase::hostRows(const clap_input_events_t* in) const
+{
+    uint64_t rows = 0;
+    if (!in)
+        return 0;
+    const uint32_t count = in->size(in);
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        const auto* e = in->get(in, i);
+        if (e->space_id != CLAP_CORE_EVENT_SPACE_ID || e->type != CLAP_EVENT_PARAM_VALUE)
+            continue;
+        const int row = indexOf(reinterpret_cast<const clap_event_param_value_t*>(e)->param_id);
+        if (row >= 0)
+            rows |= 1ull << row;
+    }
+    return rows;
+}
+
+bool PluginBase::sendScreenEdits(const clap_output_events_t* out, uint64_t dropRows)
 {
     uint32_t r = queueRead_.load(std::memory_order_relaxed);
     const uint32_t w = queueWrite_.load(std::memory_order_acquire);
@@ -142,6 +160,10 @@ bool PluginBase::sendScreenEdits(const clap_output_events_t* out)
         // Once the patch changes, only complete gestures the host already saw.
         const bool end = edit.type == CLAP_EVENT_PARAM_GESTURE_END;
         if (end ? !sentBegin_[edit.index] : edit.patch != patch_.load(std::memory_order_acquire))
+            continue;
+        // A row the host sets in this block/flush wins: drop the older screen VALUE for it
+        // (BEGIN/END boundaries still pass, so gestures stay paired around nothing).
+        if (edit.type == CLAP_EVENT_PARAM_VALUE && (dropRows & (1ull << edit.index)) != 0)
             continue;
         const clap_id id = def_.params[edit.index].id;
         if (edit.type == CLAP_EVENT_PARAM_VALUE)
@@ -329,7 +351,7 @@ struct Glue
     static clap_process_status process(const clap_plugin_t* p, const clap_process_t* pr)
     {
         auto& s = self(p);
-        const bool sent = s.sendScreenEdits(pr->out_events);
+        const bool sent = s.sendScreenEdits(pr->out_events, s.hostRows(pr->in_events));
         s.syncParams();
         const auto result = s.onProcess(pr);
         return !sent && result == CLAP_PROCESS_SLEEP ? CLAP_PROCESS_CONTINUE : result;
@@ -403,7 +425,7 @@ struct Glue
         const uint32_t n = in ? in->size(in) : 0;
         for (uint32_t i = 0; i < n; ++i)
             s.paramEvent(in->get(in, i));
-        if (!s.sendScreenEdits(out) && s.host_->request_callback)
+        if (!s.sendScreenEdits(out, s.hostRows(in)) && s.host_->request_callback)
             s.host_->request_callback(s.host_);
     }
 
