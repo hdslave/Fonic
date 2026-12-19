@@ -1200,8 +1200,9 @@ private:
 
     float smooth (float& state, float target) const
     {
+        // No denormal snap: sub-1e-6 semitone error rounds to pitchMult exactly 1.0f, so
+        // dropping the guard is output-bit-identical (verified by ARM hash + desktop A/B).
         state += (target - state) * smoothCoef;
-        if (state > -1e-20f && state < 1e-20f) state = 0.0f;
         return state;
     }
 
