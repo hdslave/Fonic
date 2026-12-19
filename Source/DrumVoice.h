@@ -53,6 +53,10 @@ public:
         sr = sampleRate > 1000.0 ? sampleRate : 44100.0;
         smoothCoef = 1.0f - (float) std::exp (-1.0 / (0.005 * sr));
         smoothCoefBlock = 1.0f - (float) std::pow (1.0 - (double) smoothCoef, (double) controlBlockSize);
+        // Oscillator Nyquist-fade constants, computed with the identical float ops the
+        // per-sample path used (bit-identical), hoisted out of processOscillator.
+        fadeStart = (float) sr * 0.48f;
+        fadeDenom = ((float) sr * 0.5f) * 1.1f - fadeStart;
         invSrOversample = (float) (1.0 / (sr * 8.0));
         invSrOversampleD = 1.0 / (sr * 8.0);
         noiseLevelComp = (float) std::sqrt (sr / 44100.0); // constant noise spectral density; 44.1 kHz is Microtonic's reference
@@ -936,9 +940,7 @@ private:
         const float p0 = (float) p0d;
         const double incD = (double) f * invSrOversampleD;
 
-        const float nyquist = (float) sr * 0.5f;
-        const float fadeStart = (float) sr * 0.48f;
-        const float x = clampLocal ((f - fadeStart) / (nyquist * 1.1f - fadeStart), 0.0f, 1.0f);
+        const float x = clampLocal ((f - fadeStart) / fadeDenom, 0.0f, 1.0f);
         if (x >= 1.0f) // fully faded out: exactly zero, but the phase keeps running
         {
             const double p = p0d + incD * (double) oversample;
@@ -1194,6 +1196,7 @@ private:
     float noiseLevelComp = 1.0f;
     float noteTranspose = 1.0f;
     float invSrOversample = 1.0f / (44100.0f * 8.0f);
+    float fadeStart = 21168.0f, fadeDenom = 0.0f; // set in prepare()
     double invSrOversampleD = 1.0 / (44100.0 * 8.0);
     float smoothCoefBlock = 0.01f;
     int ctlPhase = 0; // samples into the current control tick; 0 at noteOn/reset/idle
