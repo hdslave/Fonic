@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //
-// Minitonic as a CLAP instrument for the SP-16 (sp16plugins standard). The sound is Source/DrumVoice.h, shared
-// unchanged with the JUCE plug-in. One monophonic drum voice: the last note-on retriggers it, like Microtonic.
+// Fonic, formerly Minitonic, as a CLAP instrument for the SP-16 (sp16plugins standard). The sound is
+// Source/DrumVoice.h, shared unchanged with the JUCE plug-in. One monophonic drum voice: the last note-on
+// retriggers it, like Microtonic.
 //
 // Threads: everything here runs on the host's audio thread (process) or main thread (state, params); nothing in
 // process allocates, locks or logs. Parameters that are not linear store 0..1 and are mapped through the same curves
@@ -174,9 +175,10 @@ const char* const kFeatures[] = {CLAP_PLUGIN_FEATURE_INSTRUMENT, CLAP_PLUGIN_FEA
                                  CLAP_PLUGIN_FEATURE_SYNTHESIZER, CLAP_PLUGIN_FEATURE_STEREO, nullptr};
 } // namespace
 
-// The id never changes once released: projects store it (SPEC 1, Format and binary).
-const clap_plugin_descriptor_t kDescriptor = {CLAP_VERSION_INIT, "io.github.minitonic.minitonic", "Minitonic",
-                                              "Minitonic", "", "", "", "0.1.15",
+// The id never changes once released: projects store it (SPEC 1, Format and binary). The vendor names the authors of
+// the original Minitonic, as the licence does.
+const clap_plugin_descriptor_t kDescriptor = {CLAP_VERSION_INIT, "io.github.minitonic.minitonic", "Fonic",
+                                              "Minitonic", "", "", "", "0.1.16",
                                               "Microtonic-style drum voice: oscillator, noise, distortion, EQ",
                                               kFeatures};
 

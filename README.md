@@ -1,11 +1,11 @@
-# Minitonic
+# Fonic
 
-Minitonic is a Microtonic-style monophonic drum synthesizer. This repository contains two implementations of the same DSP voice:
+Fonic is a Microtonic-style monophonic drum synthesizer. It began as Minitonic, and the desktop plug-in still has that name. This repository contains two implementations of the same DSP voice:
 
-- `clap/` — the SP-16 CLAP plug-in, including the device screen, encoder pages, state handling, and 430 bundled factory presets.
-- `Source/` plus `Minitonic.jucer` — the desktop JUCE plug-in and shared `DrumVoice.h` DSP implementation.
+- `clap/` — Fonic, the SP-16 CLAP plug-in, including the device screen, encoder pages, state handling, and 430 bundled factory presets.
+- `Source/` plus `Minitonic.jucer` — Minitonic, the desktop JUCE plug-in, and the shared `DrumVoice.h` DSP implementation.
 
-Minitonic is an independent implementation and is not affiliated with Sonic Charge.
+Both are independent implementations and are not affiliated with Sonic Charge.
 
 ## Build the SP-16 CLAP plug-in
 
@@ -27,4 +27,4 @@ Open `Minitonic.jucer` in Projucer and regenerate the exporters, or open `Builds
 
 ## Licence
 
-MIT for Minitonic itself. Bundled third-party components keep their own notices; see `clap/release-docs/LICENSES.txt` and `clap/LICENSE-sp16plugins`.
+MIT for Fonic and Minitonic themselves. Bundled third-party components keep their own notices; see `clap/release-docs/LICENSES.txt` and `clap/LICENSE-sp16plugins`.

@@ -181,6 +181,13 @@ int main()
         CHECK(info.default_value >= info.min_value && info.default_value <= info.max_value, "default range %s", info.name);
     }
     CHECK(rc->count(a.p) == 6, "six encoder pages");
+    {   // The public name moved to Fonic in 0.1.16; the id stays, because projects find the plug-in by it.
+        const auto* f = static_cast<const clap_plugin_factory_t*>(clap_entry.get_factory(CLAP_PLUGIN_FACTORY_ID));
+        const auto* d = f->get_plugin_descriptor(f, 0);
+        CHECK(! std::strcmp(d->id, "io.github.minitonic.minitonic"), "plug-in id kept (%s)", d->id);
+        CHECK(! std::strcmp(d->name, "Fonic"), "plug-in name (%s)", d->name);
+        CHECK(! std::strcmp(d->version, FONIC_VERSION), "descriptor %s, project %s", d->version, FONIC_VERSION);
+    }
     {   // The encoder pages, slot by slot. Slots 1-6 are the encoders, slot 7 is SHIFT + encoder 1.
         const clap_id no = CLAP_INVALID_ID;
         const struct { const char* name; clap_id ids[CLAP_REMOTE_CONTROLS_COUNT]; } kExpected[] = {
@@ -271,11 +278,16 @@ int main()
     if (pf)
     {
         clap_preset_discovery_indexer_t indexer{};
-        indexer.declare_location = [](const clap_preset_discovery_indexer_t*, const clap_preset_discovery_location_t*) { return true; };
+        indexer.declare_location = [](const clap_preset_discovery_indexer_t*, const clap_preset_discovery_location_t* l) {
+            CHECK(! std::strcmp(l->name, "Fonic"), "preset location name (%s)", l->name);
+            return true;
+        };
         indexer.declare_filetype = [](const clap_preset_discovery_indexer_t*, const clap_preset_discovery_filetype_t*) { return true; };
         indexer.declare_soundpack = [](const clap_preset_discovery_indexer_t*, const clap_preset_discovery_soundpack_t*) { return true; };
         indexer.get_extension = [](const clap_preset_discovery_indexer_t*, const char*) -> const void* { return nullptr; };
         const auto* pd = pf->get_descriptor(pf, 0);
+        CHECK(! std::strcmp(pd->id, "io.github.minitonic.minitonic.presets"), "provider id kept (%s)", pd->id);
+        CHECK(! std::strcmp(pd->name, "Fonic presets"), "provider name (%s)", pd->name);
         prov = pf->create(pf, &indexer, pd->id);
         CHECK(prov && prov->init(prov), "preset provider init");
         static int presets = 0;

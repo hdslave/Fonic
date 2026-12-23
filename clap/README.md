@@ -1,10 +1,11 @@
-# Minitonic CLAP (SP-16)
+# Fonic CLAP (SP-16)
 
 CLAP 1.2 instrument following the [sp16plugins](https://github.com/hdslave/sp16plugins) standard. The sound is
 `../Source/DrumVoice.h`, shared unchanged with the JUCE plug-in; `src/plugin_base.*`, `cmake/`, `external/` and
 `package.sh` come from the sp16plugins template (MIT, see `LICENSE-sp16plugins`).
 
-- Plug-in id `io.github.minitonic.minitonic` (never change once released).
+- Plug-in id `io.github.minitonic.minitonic` (never change once released). The file is `Fonic.clap`. Up to 0.1.15 it was
+  `minitonic.clap`.
 - 33 parameters, 6 [encoder pages](#encoders), `clap.state`, note port
   (CLAP dialect), NOTE_END, choke (64-frame fade), `CLAP_PROCESS_SLEEP` when silent. One monophonic voice, last note
   retriggers; key 60 = pitch 0.
@@ -39,8 +40,23 @@ The mount must be the repository root (DrumVoice.h is included from ../Source). 
 sp16plugins repo inside the same image. Copy the .clap into the container first: stat() on the Windows-mounted volume
 fails with EOVERFLOW under qemu-arm, which the checker reports as "no such file or bundle binary".
 
-    docker run --rm -v "%CD%":/repo -v <sp16plugins>:/sp16 sp16plugins-toolchain sh -c "cp /repo/clap/build-unit/minitonic.clap /tmp/ && qemu-arm -L /opt/sp16/sysroot /sp16/build-unit/conformance/sp16plugins-check --unit -j 3 --timeout 1800 /tmp/minitonic.clap"
-    docker run --rm -v "%CD%":/repo sp16plugins-toolchain sh -c "cp /repo/clap/build-unit/minitonic.clap /tmp/ && cp -r /repo/clap/release-docs /tmp/docs && cd /tmp && bash /repo/clap/package.sh --name Minitonic /tmp/minitonic.clap /tmp/docs /tmp/minitonic-0.1.15.zip && cp /tmp/minitonic-0.1.15.zip /repo/clap/"
+    docker run --rm -v "%CD%":/repo -v <sp16plugins>:/sp16 sp16plugins-toolchain sh -c "cp /repo/clap/build-unit/Fonic.clap /tmp/ && qemu-arm -L /opt/sp16/sysroot /sp16/build-unit/conformance/sp16plugins-check --unit -j 3 --timeout 1800 /tmp/Fonic.clap"
+
+The release ZIP, `build-unit/Fonic-<version>-SP-16.zip`, takes its version from CMakeLists.txt:
+
+    docker run --rm -v "%CD%":/repo -w /repo/clap sp16plugins-toolchain cmake --build build-unit --target sp16-zip
+
+## Encoder order and names in 0.1.16
+
+The Oscillator page now follows the panel. Encoders 3 to 6 are Mod Amount, Mod Rate, Attack and Decay, so Attack and
+Decay are on the same encoders as on the Noise page. Before, encoder 3 turned Decay, the last control of the section.
+The parameters, saved projects, automation and presets are the same. The encoders also return to the lit section each
+time the screen opens and each time a section is tapped, when the host's page had moved in between.
+
+The plug-in file is now `Fonic.clap`, its documentation folder `Fonic-docs` and the name it gives the host Fonic.
+**It replaces `Plugins/minitonic.clap`.** Delete that file if it is still there. Projects and presets are not affected,
+because hosts find the plug-in by its id. The sound is that of 0.1.15. The file is smaller because it no longer carries
+its full symbol table.
 
 ## Distortion and pan in 0.1.15
 
@@ -82,8 +98,8 @@ pitch, attack and decay. The panel and browser keep the Fonic logo.
 
 ![Fonic panel on the SP-16](screen.png)
 
-The SP-16 screen uses the Fonic name. The CLAP ID, file name, saved
-parameters and 430 factory presets stay compatible with Minitonic.
+The SP-16 screen uses the Fonic name. The CLAP ID, saved parameters
+and 430 factory presets stay compatible with Minitonic.
 
 Tap a section to put its parameters on the encoders. The lime tab
 shows which section has focus. Drag a blue dial vertically or move a

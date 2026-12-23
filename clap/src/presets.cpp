@@ -19,7 +19,7 @@ const uint32_t kPresetCount = sizeof kPresets / sizeof kPresets[0];
 namespace
 {
 const clap_preset_discovery_provider_descriptor_t kProvider = {CLAP_VERSION_INIT, "io.github.minitonic.minitonic.presets",
-                                                               "Minitonic presets", "Minitonic"};
+                                                               "Fonic presets", "Minitonic"};
 
 struct Provider
 {
@@ -30,7 +30,7 @@ struct Provider
 bool providerInit(const clap_preset_discovery_provider_t* p)
 {
     const auto* indexer = static_cast<Provider*>(p->provider_data)->indexer;
-    const clap_preset_discovery_location_t location = {CLAP_PRESET_DISCOVERY_IS_FACTORY_CONTENT, "Minitonic",
+    const clap_preset_discovery_location_t location = {CLAP_PRESET_DISCOVERY_IS_FACTORY_CONTENT, "Fonic",
                                                        CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr};
     return indexer->declare_location(indexer, &location);
 }
@@ -50,7 +50,7 @@ bool providerMetadata(const clap_preset_discovery_provider_t*, uint32_t kind, co
     {
         if (! receiver->begin_preset(receiver, kPresets[i].name, kPresets[i].key))
             break; // the host wants no more
-        receiver->add_plugin_id(receiver, &pluginId); // only for Minitonic (a host lists it there alone)
+        receiver->add_plugin_id(receiver, &pluginId); // only for Fonic (a host lists it there alone)
         receiver->add_feature(receiver, kPresets[i].category);
         receiver->set_flags(receiver, CLAP_PRESET_DISCOVERY_IS_FACTORY_CONTENT);
     }

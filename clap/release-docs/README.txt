@@ -1,9 +1,26 @@
-Minitonic 0.1.15
-================
+Fonic 0.1.16
+============
 
 A CLAP drum instrument for the SP-16: a Microtonic-style drum voice with a sine/triangle/saw oscillator, pitched
 sweep or random pitch modulation, a noise source through a resonant filter, distortion and EQ. One voice, the last
 note retriggers it; key 60 (middle C) plays the pitch set on OSC Freq.
+
+Fonic was called Minitonic before.
+
+Encoder order and names in 0.1.16
+---------------------------------
+
+The Oscillator encoders now follow the panel. Encoders 3 to 6 are Mod
+Amount, Mod Rate, Attack and Decay. Attack and Decay are on encoders 5
+and 6, as on the Noise page. The sound, saved projects, automation and
+presets are the same.
+
+Opening the screen or tapping a section always puts the encoders on that
+section. Before, tapping the lit section did nothing, even when the
+encoders were still on another one.
+
+The plug-in file is now Fonic.clap. See Installing if you had an earlier
+version.
 
 Distortion and pan in 0.1.15
 ----------------------------
@@ -28,7 +45,7 @@ Fonic screen in 0.1.13
 Tap a section to move the encoders to its lime tab. Drag dials vertically.
 The displays illustrate the waveform blend and filter shape. Tap the
 preset name to browse, choose a category and turn the selector to step
-through sounds. The Minitonic file name and saved settings stay compatible.
+through sounds. Saved settings stay compatible.
 All 430 presets use the same audio engine as 0.1.12.
 
 Live controls in 0.1.12
@@ -99,19 +116,37 @@ Installing
 ----------
 Extract the ZIP at the root of the USB stick you use to start your host app. It adds
 
-  Plugins/minitonic.clap
-  PluginDocs/Minitonic-docs/   (this folder)
+  Plugins/Fonic.clap
+  PluginDocs/Fonic-docs/   (this folder)
 
-To remove the plug-in, delete those two items.
+This replaces Plugins/minitonic.clap. Delete that file if it is still there.
+Projects and presets are not affected. The old folder PluginDocs/Minitonic-docs
+can go too.
+
+To remove the plug-in, delete the two items above.
 
 Then, in the host app, put the instrument on a track, as the host's own documentation says.
 
 Controls
 --------
-Six encoder pages: Output (mix, distortion, EQ, level, pan), Oscillator (waveform, frequency, decay, pitch
-modulation), Noise (filter mode/frequency/Q, envelope, stereo), Velocity (how strongly velocity drives the
-oscillator, the noise and the pitch modulation), Snap Pitch (key/scale quantization for the oscillator and noise
-filter frequency) and Snap Time (tempo quantization for attack and decay times).
+Six encoder pages. The first four are the sections of the screen, and their
+encoders follow each section from left to right and down.
+
+Page        1         2         3         4         5       6
+Output      Mix       EQ Freq   Distort   EQ Gain   Level   Pan
+Oscillator  Waveform  OSC Freq  Amount    Rate      Attack  Decay
+Noise       Mode      Freq      Q         Env       Attack  Decay
+Velocity    OSC       Noise     Mod
+
+Amount and Rate are the pitch modulation. Its shape is on the screen (DECAY,
+SINE, RANDOM), and on SHIFT + encoder 1 where the host offers that. Noise Stereo
+works the same way. Velocity sets how strongly a hit's velocity drives the
+oscillator, the noise and the pitch modulation.
+
+The other two pages hold what KEY, SCALE, SNAP and SYNC do on the screen:
+
+Snap Pitch  Key, Scale, OSC Snap, OSC Degrees, Noise Snap, Noise Degrees
+Snap Time   OSC Attack, OSC Decay, Noise Attack, Noise Decay
 
 Licence
 -------
