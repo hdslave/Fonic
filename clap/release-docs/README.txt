@@ -123,7 +123,7 @@ This replaces Plugins/minitonic.clap. Delete that file if it is still there.
 Projects and presets are not affected. The old folder PluginDocs/Minitonic-docs
 can go too.
 
-To remove the plug-in, delete the two items above.
+To remove the plug-in, delete Plugins/Fonic.clap and PluginDocs/Fonic-docs.
 
 Then, in the host app, put the instrument on a track, as the host's own documentation says.
 
