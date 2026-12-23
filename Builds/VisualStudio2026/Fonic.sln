@@ -2,20 +2,20 @@
 Microsoft Visual Studio Solution File, Format Version 11.00
 # Visual Studio Version 18
 
-Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Minitonic - Standalone Plugin", "Minitonic_StandalonePlugin.vcxproj", "{23CA5E2E-024F-0C48-965B-0A5001E700BD}"
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Fonic - Standalone Plugin", "Fonic_StandalonePlugin.vcxproj", "{23CA5E2E-024F-0C48-965B-0A5001E700BD}"
 	ProjectSection(ProjectDependencies) = postProject
 		{3C457ADE-F3B1-D780-0FDC-029953B6D138} = {3C457ADE-F3B1-D780-0FDC-029953B6D138}
 	EndProjectSection
 EndProject
-Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Minitonic - VST3", "Minitonic_VST3.vcxproj", "{3FC601E7-F6C9-762D-CFD4-BEC04EF18B99}"
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Fonic - VST3", "Fonic_VST3.vcxproj", "{3FC601E7-F6C9-762D-CFD4-BEC04EF18B99}"
 	ProjectSection(ProjectDependencies) = postProject
 		{3C457ADE-F3B1-D780-0FDC-029953B6D138} = {3C457ADE-F3B1-D780-0FDC-029953B6D138}
 		{649FCE9B-837B-1E86-F856-DB89419D6A25} = {649FCE9B-837B-1E86-F856-DB89419D6A25}
 	EndProjectSection
 EndProject
-Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Minitonic - Shared Code", "Minitonic_SharedCode.vcxproj", "{3C457ADE-F3B1-D780-0FDC-029953B6D138}"
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Fonic - Shared Code", "Fonic_SharedCode.vcxproj", "{3C457ADE-F3B1-D780-0FDC-029953B6D138}"
 EndProject
-Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Minitonic - VST3 Manifest Helper", "Minitonic_VST3ManifestHelper.vcxproj", "{649FCE9B-837B-1E86-F856-DB89419D6A25}"
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Fonic - VST3 Manifest Helper", "Fonic_VST3ManifestHelper.vcxproj", "{649FCE9B-837B-1E86-F856-DB89419D6A25}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution

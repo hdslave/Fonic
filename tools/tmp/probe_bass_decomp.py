@@ -2,15 +2,15 @@ import sys,copy
 sys.path.insert(0,'tools')
 import numpy as np
 from pedalboard import load_plugin
-from ab_compare import MicrotonicVST2,parse_patch,map_params,render_mini,MINI_VST3
+from ab_compare import MicrotonicVST2,parse_patch,map_params,render_fonic,FONIC_VST3
 sr=44100
 base=map_params(parse_patch(r'C:\Program Files/Sonic Charge\Microtonic Drum Patches/By Category/Bass Drum Patches/AC BD Back.mtdrum'))
-plugin=load_plugin(str(MINI_VST3))
+plugin=load_plugin(str(FONIC_VST3))
 def render(p,orig,dur=1.4):
  if orig:
   with MicrotonicVST2() as o:o.set_patch(p);z=o.render(seconds=dur,warmup=.1)
   return np.mean(np.asarray(z),axis=0)[63:]
- z=render_mini(p,dur,127,warmup=.1,plugin=plugin);z=np.asarray(z);z=np.stack([z,z]) if z.ndim==1 else z
+ z=render_fonic(p,dur,127,warmup=.1,plugin=plugin);z=np.asarray(z);z=np.stack([z,z]) if z.ndim==1 else z
  return np.mean(z,axis=0)
 def bands(x):
  x=x[:int(1.2*sr)];n=len(x);X=np.fft.rfft(x*np.hanning(n));fr=np.fft.rfftfreq(n,1/sr);p=abs(X)**2

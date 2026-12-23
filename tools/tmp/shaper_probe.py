@@ -1,12 +1,12 @@
 import sys,copy
 sys.path.insert(0,'tools')
-from ab_compare import MicrotonicVST2,render_mini,parse_patch,map_params
+from ab_compare import MicrotonicVST2,render_fonic,parse_patch,map_params
 import numpy as np
 base=map_params(parse_patch(r'C:\Program Files\Sonic Charge\Microtonic Drum Patches\By Category\Bass Drum Patches\AC BD Back.mtdrum'))
 base.update({'oscWave':0,'oscFreq':100,'oscAttack':0,'oscDecay':10000,'pitchModAmt':0,'mix':0,'noiseDecay':10,'noiseAttack':0,'noiseStereo':0,'distort':0,'eqGain':0,'level':0,'velOsc':0,'velNoise':0,'velMod':0,'pan':0})
 def rend(p,dur=.2):
  with MicrotonicVST2() as o:o.set_patch(p);a=o.render(seconds=dur);ao=np.mean(a,0)[64:]
- b=render_mini(p,dur,127);b=np.asarray(b,dtype=np.float32);b=np.stack([b,b]) if b.ndim==1 else b;bo=np.mean(b,0)
+ b=render_fonic(p,dur,127);b=np.asarray(b,dtype=np.float32);b=np.stack([b,b]) if b.ndim==1 else b;bo=np.mean(b,0)
  n=min(len(ao),len(bo));return ao[:n],bo[:n]
 x0o,x0c=rend(base)
 # find small integer phase correction by xcorr first cycle (should zero)

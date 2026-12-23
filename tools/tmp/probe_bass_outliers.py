@@ -2,9 +2,9 @@ import sys,copy
 sys.path.insert(0,'tools')
 import numpy as np
 from pedalboard import load_plugin
-from ab_compare import MicrotonicVST2,parse_patch,map_params,render_mini,MINI_VST3
+from ab_compare import MicrotonicVST2,parse_patch,map_params,render_fonic,FONIC_VST3
 sr=44100
-plugin=load_plugin(str(MINI_VST3))
+plugin=load_plugin(str(FONIC_VST3))
 def mono(z):
  z=np.asarray(z);z=np.stack([z,z]) if z.ndim==1 else z
  return np.mean(z,0)
@@ -15,7 +15,7 @@ def render(p,orig):
  if orig:
   with MicrotonicVST2() as o:o.set_patch(p);z=o.render(seconds=1.4,warmup=.1)
   return mono(z)[63:]
- return mono(render_mini(p,1.4,127,warmup=.1,plugin=plugin))
+ return mono(render_fonic(p,1.4,127,warmup=.1,plugin=plugin))
 print('patch variant d20-40 d40-80 d80-160 rmsD')
 for patch in ['SC BD March','RD HKick1','SC BD Turbine']:
  base=map_params(parse_patch(rf'C:\Program Files\Sonic Charge\Microtonic Drum Patches\By Category\Bass Drum Patches\{patch}.mtdrum'))

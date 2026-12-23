@@ -1,6 +1,6 @@
 import sys,copy
 sys.path.insert(0,'tools')
-from ab_compare import MicrotonicVST2,render_mini,parse_patch,map_params
+from ab_compare import MicrotonicVST2,render_fonic,parse_patch,map_params
 import numpy as np
 from scipy.signal import welch
 base=map_params(parse_patch(r'C:\Program Files/Sonic Charge/Microtonic Drum Patches/By Category/Bass Drum Patches/AC BD Back.mtdrum'))
@@ -13,7 +13,7 @@ def spec_orig(g):
  f,P=welch(x[2048:],44100,nperseg=16384);return f,P
 def spec_clone(g):
  p=copy.deepcopy(base);p['eqGain']=g
- x=np.mean(np.asarray(render_mini(p,1.5,127),dtype=np.float32),axis=0)
+ x=np.mean(np.asarray(render_fonic(p,1.5,127),dtype=np.float32),axis=0)
  f,P=welch(x[2048:],44100,nperseg=16384);return f,P
 def bands(f,P):return np.array([np.sum(P[(f>c/1.07)&(f<c*1.07)]) for c in cent])
 for who,fn in [('orig',spec_orig),('clone',spec_clone)]:

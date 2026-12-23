@@ -1,12 +1,12 @@
 import sys, copy
 sys.path.insert(0,'tools')
-from ab_compare import MicrotonicVST2, render_mini, parse_patch, map_params, db
+from ab_compare import MicrotonicVST2, render_fonic, parse_patch, map_params, db
 import numpy as np
 
 def pair(p, dur=1.0):
     with MicrotonicVST2() as o:
         o.set_patch(p); a=o.render(seconds=dur)
-    b=np.asarray(render_mini(p,dur,127),dtype=np.float32)
+    b=np.asarray(render_fonic(p,dur,127),dtype=np.float32)
     if b.ndim==1: b=np.stack([b,b])
     return np.mean(a,axis=0),np.mean(b,axis=0)
 base=map_params(parse_patch(r'C:\Program Files\Sonic Charge\Microtonic Drum Patches\By Category\Bass Drum Patches\AC BD Back.mtdrum'))

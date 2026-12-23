@@ -77,20 +77,20 @@ void renderVoice (const float* values, int numSamples, int warmupSamples, float 
 extern "C"
 {
 #if defined (_WIN32)
-#define MINI_EXPORT __declspec(dllexport)
+#define FONIC_EXPORT __declspec(dllexport)
 #else
-#define MINI_EXPORT
+#define FONIC_EXPORT
 #endif
 
-MINI_EXPORT
-void mini_render (const float* values, int numSamples, int warmupSamples, float velocity,
+FONIC_EXPORT
+void fonic_render (const float* values, int numSamples, int warmupSamples, float velocity,
                    double sampleRate, float* out)
 {
     renderVoice (values, numSamples, warmupSamples, velocity, sampleRate, out, nullptr);
 }
 
-MINI_EXPORT
-void mini_render_seeded (const float* values, int numSamples, int warmupSamples, float velocity,
+FONIC_EXPORT
+void fonic_render_seeded (const float* values, int numSamples, int warmupSamples, float velocity,
                           double sampleRate, float* out, uint32_t noiseSeedL, uint32_t noiseSeedR,
                           uint32_t modNoiseSeed)
 {

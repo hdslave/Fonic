@@ -11,7 +11,7 @@ import scipy.signal
 import soundfile as sf
 
 ROOT = Path(__file__).resolve().parents[1]
-BRIDGE_DLL = ROOT / "tools" / "voice_bridge_build" / "Release" / "mini_voice_bridge.dll"
+BRIDGE_DLL = ROOT / "tools" / "voice_bridge_build" / "Release" / "fonic_voice_bridge.dll"
 SR = 44100
 MAX_SECONDS = 2.0
 NOTE = 60
@@ -47,17 +47,17 @@ def load_bridge(path=BRIDGE_DLL):
     if not Path(path).exists():
         raise FileNotFoundError(f"voice bridge not built: {path}")
     lib = ctypes.CDLL(str(Path(path).resolve()))
-    lib.mini_render.argtypes = [
+    lib.fonic_render.argtypes = [
         ctypes.POINTER(ctypes.c_float), ctypes.c_int, ctypes.c_int, ctypes.c_float,
         ctypes.c_double, ctypes.POINTER(ctypes.c_float),
     ]
-    lib.mini_render.restype = None
-    lib.mini_render_seeded.argtypes = [
+    lib.fonic_render.restype = None
+    lib.fonic_render_seeded.argtypes = [
         ctypes.POINTER(ctypes.c_float), ctypes.c_int, ctypes.c_int, ctypes.c_float,
         ctypes.c_double, ctypes.POINTER(ctypes.c_float),
         ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32,
     ]
-    lib.mini_render_seeded.restype = None
+    lib.fonic_render_seeded.restype = None
     return lib
 
 
@@ -77,13 +77,13 @@ def render_voice(p, seconds, lib, sample_rate=SR, velocity=VELOCITY, warmup=0.1,
     )
     if realization:
         step = 0x9E3779B9 * int(realization)
-        lib.mini_render_seeded(
+        lib.fonic_render_seeded(
             *args, ctypes.c_uint32((22222 + step) & 0xffffffff),
             ctypes.c_uint32((0x6D2B79F5 + step * 2) & 0xffffffff),
             ctypes.c_uint32((0x12345678 + step * 3) & 0xffffffff),
         )
     else:
-        lib.mini_render(*args)
+        lib.fonic_render(*args)
     audio = out.reshape(2, n)
     if not np.all(np.isfinite(audio)):
         return np.zeros((2, n), dtype=np.float32)

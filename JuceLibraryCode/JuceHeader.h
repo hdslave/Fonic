@@ -41,8 +41,8 @@
 #if ! JUCE_DONT_DECLARE_PROJECTINFO
 namespace ProjectInfo
 {
-    const char* const  projectName    = "Minitonic";
-    const char* const  companyName    = "Minitonic";
+    const char* const  projectName    = "Fonic";
+    const char* const  companyName    = "hdslave";
     const char* const  versionString  = "1.0.0";
     const int          versionNumber  = 0x10000;
 }

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 //
-// Fonic, formerly Minitonic, as a CLAP instrument for the SP-16 (sp16plugins standard). The sound is
+// Fonic as a CLAP instrument for the SP-16 (sp16plugins standard). The sound is
 // Source/DrumVoice.h, shared unchanged with the JUCE plug-in. One monophonic drum voice: the last note-on
 // retriggers it, like Microtonic.
 //
 // Threads: everything here runs on the host's audio thread (process) or main thread (state, params); nothing in
 // process allocates, locks or logs. Parameters that are not linear store 0..1 and are mapped through the same curves
 // as the JUCE plug-in, so each encoder step moves them evenly by ear.
-#include "minitonic.h"
+#include "fonic.h"
 
 #include "plugin_base.h"
 #include "canvas.h"
@@ -34,7 +34,7 @@
 #include <xmmintrin.h>
 #endif
 
-namespace mini
+namespace fonic
 {
 using tpl::ParamInfo;
 
@@ -160,8 +160,9 @@ const ParamInfo kParams[kParamCount] = {
 static_assert(sizeof(kParams) / sizeof(kParams[0]) == kParamCount, "parameter table out of step with the enum");
 
 constexpr clap_id kNone = CLAP_INVALID_ID;
-// Slots 1-6 are the six encoders; 7 and 8 sit under SHIFT. Each page follows its section on the screen, left to right
-// and down, so encoder 1 is its first control and the last encoder in use its last (SPEC 6.2).
+// Slots 1-6 are the six encoders; 7 and 8 sit under SHIFT. Each page follows its section on the screen from top to
+// bottom, so encoder 1 is its first control and the last encoder in use its last (SPEC 6.2). Output goes along each
+// row. Below the frequency slider, Oscillator and Noise go down each column in turn.
 const tpl::RemotePage kPages[] = {
     {"Output", {kMix, kEqFreq, kDistort, kEqGain, kLevel, kPan, kNone, kNone}},
     {"Oscillator", {kOscWave, kOscFreq, kPitchModAmt, kPitchModRate, kOscAttack, kOscDecay, kPitchModShape, kNone}},
@@ -175,10 +176,10 @@ const char* const kFeatures[] = {CLAP_PLUGIN_FEATURE_INSTRUMENT, CLAP_PLUGIN_FEA
                                  CLAP_PLUGIN_FEATURE_SYNTHESIZER, CLAP_PLUGIN_FEATURE_STEREO, nullptr};
 } // namespace
 
-// The id never changes once released: projects store it (SPEC 1, Format and binary). The vendor names the authors of
-// the original Minitonic, as the licence does.
+// The id never changes once released: projects store it (SPEC 1, Format and binary). The vendor credits the author
+// of the plug-in Fonic was forked from.
 const clap_plugin_descriptor_t kDescriptor = {CLAP_VERSION_INIT, "io.github.minitonic.minitonic", "Fonic",
-                                              "Minitonic", "", "", "", "0.1.16",
+                                              "hdslave x nicokaniak", "", "", "", "0.1.16",
                                               "Microtonic-style drum voice: oscillator, noise, distortion, EQ",
                                               kFeatures};
 
@@ -189,15 +190,15 @@ const tpl::PluginDef kDef = {&kDescriptor, kParams, tpl::paramCountOf(kParams), 
 
 constexpr uint32_t kChokeFrames = 64; // a choke fades over 1.5 ms: short enough to be "at once", long enough not to click
 
-class Mini;
+class Fonic;
 
 // The plug-in's own page (SPEC 9, The plug-in's screen): org.sixteen.screen/2, and /1 for hosts that only have
 // version 1. Panels: a touch pad for the noise filter (frequency left to right, Q bottom to top), the oscillator
-// with its waveform and envelope, the noise section, and the output settings. Method bodies follow Mini below.
-class MiniScreen
+// with its waveform and envelope, the noise section, and the output settings. Method bodies follow Fonic below.
+class FonicScreen
 {
   public:
-    explicit MiniScreen(Mini& m) : m_(m) {}
+    explicit FonicScreen(Fonic& m) : m_(m) {}
     void open(int width, int height);
     void close();
     uint32_t paint(tpl::Canvas& c, bool full, sixteen_screen_rect_t* dirty, uint32_t maxDirty);
@@ -267,7 +268,7 @@ class MiniScreen
     void selectPage(uint32_t page);
     void endDrag();
 
-    Mini& m_;
+    Fonic& m_;
     int width_ = 0, height_ = 0;
     tpl::Rect rect_[kPanels], presetBtn_;
     Ctl ctl_[kMaxCtl];
@@ -312,12 +313,12 @@ struct ScopedFlushToZero
 #endif
 };
 
-class Mini final : public tpl::PluginBase
+class Fonic final : public tpl::PluginBase
 {
   public:
-    explicit Mini(const clap_host_t* host) : PluginBase(host, kDef), screen_(*this) {}
+    explicit Fonic(const clap_host_t* host) : PluginBase(host, kDef), screen_(*this) {}
 
-    MiniScreen& screen() { return screen_; }
+    FonicScreen& screen() { return screen_; }
     int currentPreset() const { return preset_; }
     double bpm() const { return bpm_.load(std::memory_order_relaxed); }
 
@@ -621,18 +622,18 @@ class Mini final : public tpl::PluginBase
                 {
                     if (kind != CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN || location || ! key)
                         return false;
-                    return static_cast<Mini*>(PluginBase::from(p))->loadPreset(key);
+                    return static_cast<Fonic*>(PluginBase::from(p))->loadPreset(key);
                 }};
             return &kPresetLoad;
         }
         if (! std::strcmp(id, SIXTEEN_EXT_SCREEN))
-            return &MiniScreen::kVersion2;
+            return &FonicScreen::kVersion2;
         if (! std::strcmp(id, SIXTEEN_EXT_SCREEN_V1))
-            return &MiniScreen::kVersion1;
+            return &FonicScreen::kVersion1;
         return nullptr;
     }
 
-    MiniScreen screen_;
+    FonicScreen screen_;
     int preset_ = -1; // the bundled preset loaded last, for the screen
     std::atomic<double> bpm_{120.0}; // the host transport's tempo; snapTime's reference
     DrumVoice voice_;
@@ -700,7 +701,7 @@ tpl::Rect upRect() { return {732, kBrowseTop, 42, 110}; }
 tpl::Rect downRect() { return {732, kBrowseTop + 120, 42, 110}; }
 } // namespace
 
-int MiniScreen::categoryOf(int preset) const
+int FonicScreen::categoryOf(int preset) const
 {
     for (int i = 0; i < ncat_; ++i)
         if (preset >= cats_[i].start && preset < cats_[i].start + cats_[i].count)
@@ -708,7 +709,7 @@ int MiniScreen::categoryOf(int preset) const
     return 0;
 }
 
-void MiniScreen::showPreset(int preset)
+void FonicScreen::showPreset(int preset)
 {
     bcat_ = categoryOf(preset);
     const int local = preset - cats_[bcat_].start;
@@ -718,13 +719,13 @@ void MiniScreen::showPreset(int preset)
         btop_ = local - kBrowseRows + 1;
 }
 
-void MiniScreen::add(clap_id id, Kind kind, const tpl::Rect& r, const char* label, int section, int step)
+void FonicScreen::add(clap_id id, Kind kind, const tpl::Rect& r, const char* label, int section, int step)
 {
     if (nctl_ < kMaxCtl)
         ctl_[nctl_++] = {id, kind, r, label, section, step};
 }
 
-void MiniScreen::layout()
+void FonicScreen::layout()
 {
     const int gap = 0;
     const int widths[3] = {199, 246, 246};
@@ -804,7 +805,7 @@ void MiniScreen::layout()
             ++cats_[ncat_ - 1].count;
 }
 
-void MiniScreen::open(int width, int height)
+void FonicScreen::open(int width, int height)
 {
     width_ = width;
     height_ = height;
@@ -818,21 +819,21 @@ void MiniScreen::open(int width, int height)
     m_.suggestPage(page_); // the first page too: the host's page may have moved since the last time (SPEC 6.2)
 }
 
-void MiniScreen::close()
+void FonicScreen::close()
 {
     endDrag();
     browse_ = false;
     popup_ = 0;
 }
 
-void MiniScreen::followParam(uint32_t index)
+void FonicScreen::followParam(uint32_t index)
 {
     hostPage_.store(sectionOf(index), std::memory_order_relaxed);
     hostPageSerial_.fetch_add(1, std::memory_order_release);
     m_.screenChanged();
 }
 
-void MiniScreen::takeHostPage()
+void FonicScreen::takeHostPage()
 {
     const uint32_t serial = hostPageSerial_.load(std::memory_order_acquire);
     if (serial == hostPageSeen_)
@@ -841,7 +842,7 @@ void MiniScreen::takeHostPage()
     page_ = hostPage_.load(std::memory_order_relaxed); // an encoder was turned on the host's page
 }
 
-void MiniScreen::selectPage(uint32_t page)
+void FonicScreen::selectPage(uint32_t page)
 {
     if (page >= kSections)
         return;
@@ -850,7 +851,7 @@ void MiniScreen::selectPage(uint32_t page)
     m_.suggestPage(page); // also for the lit section: a tap brings the encoders back when the host's page has moved
 }
 
-void MiniScreen::endDrag()
+void FonicScreen::endDrag()
 {
     // A drag ends with its gesture, also when the page closes or the canvas changes under the finger: after
     // on_close no touch UP arrives (SPEC 9.7).
@@ -861,7 +862,7 @@ void MiniScreen::endDrag()
     m_.editFromScreen(id, m_.value(id), tpl::PluginBase::Gesture::End);
 }
 
-bool MiniScreen::differs(int panel, const View& a, const View& b) const
+bool FonicScreen::differs(int panel, const View& a, const View& b) const
 {
     if (panel == kBrowse)
         return a.cat != b.cat || a.top != b.top || a.preset != b.preset;
@@ -893,7 +894,7 @@ bool MiniScreen::differs(int panel, const View& a, const View& b) const
     return false;
 }
 
-uint32_t MiniScreen::paint(tpl::Canvas& c, bool full, sixteen_screen_rect_t* dirty, uint32_t maxDirty)
+uint32_t FonicScreen::paint(tpl::Canvas& c, bool full, sixteen_screen_rect_t* dirty, uint32_t maxDirty)
 {
     m_.screenRendered(); // from here on, a change asks for a new render
     if (maxDirty == 0)
@@ -1005,9 +1006,9 @@ void displayText(const tpl::PluginBase& m, char* out, uint32_t n, clap_id id, co
 }
 } // namespace
 
-void MiniScreen::draw(tpl::Canvas& c, int panel, const View& v)
+void FonicScreen::draw(tpl::Canvas& c, int panel, const View& v)
 {
-    using namespace mini::panel;
+    using namespace fonic::panel;
     if (panel == kBrowse) return drawBrowse(c, v);
     if (panel == kPopup) return drawPopup(c, v);
     const auto r = rect_[panel];
@@ -1104,9 +1105,9 @@ void MiniScreen::draw(tpl::Canvas& c, int panel, const View& v)
     }
 }
 
-void MiniScreen::drawBrowse(tpl::Canvas& c, const View& v)
+void FonicScreen::drawBrowse(tpl::Canvas& c, const View& v)
 {
-    using namespace mini::panel;
+    using namespace fonic::panel;
     plate(c,rect_[kBrowse]);
     logo(c,10,8);
     c.title(105,14,"PRESETS",blue);
@@ -1147,7 +1148,7 @@ tpl::Rect popupRowRect(const tpl::Rect& menu, int i, int rowH)
 
 } // namespace
 
-void MiniScreen::drawPopup(tpl::Canvas& c, const View& v)
+void FonicScreen::drawPopup(tpl::Canvas& c, const View& v)
 {
     const int rows = popupRows(popup_), rowH = popupRowH(popup_);
     const tpl::Rect menu = popupRect(rows, rowH);
@@ -1197,7 +1198,7 @@ void MiniScreen::drawPopup(tpl::Canvas& c, const View& v)
     }
 }
 
-bool MiniScreen::touchPopup(int32_t x, int32_t y)
+bool FonicScreen::touchPopup(int32_t x, int32_t y)
 {
     using G = tpl::PluginBase::Gesture;
     const int rows = popupRows(popup_), rowH = popupRowH(popup_);
@@ -1252,7 +1253,7 @@ bool MiniScreen::touchPopup(int32_t x, int32_t y)
 
 // ---- Screen input ------------------------------------------------------------------------------------------------
 
-bool MiniScreen::touchBrowse(int32_t phase, int32_t x, int32_t y)
+bool FonicScreen::touchBrowse(int32_t phase, int32_t x, int32_t y)
 {
     if (phase != SIXTEEN_TOUCH_DOWN)
         return true; // the browser works on taps; the rest of the gesture is ours too
@@ -1283,7 +1284,7 @@ bool MiniScreen::touchBrowse(int32_t phase, int32_t x, int32_t y)
     return true;
 }
 
-bool MiniScreen::touch(int32_t phase, int32_t x, int32_t y)
+bool FonicScreen::touch(int32_t phase, int32_t x, int32_t y)
 {
     // A tap on a section selects it (lit tab, the host's encoders follow). A drag that starts on a control sets that
     // parameter until the finger lifts, even if it leaves the control; it is one gesture, so the host records one move
@@ -1362,7 +1363,7 @@ bool MiniScreen::touch(int32_t phase, int32_t x, int32_t y)
     return true;
 }
 
-double MiniScreen::valueAt(const Ctl& k, const tpl::ParamInfo& p, int x, int y) const
+double FonicScreen::valueAt(const Ctl& k, const tpl::ParamInfo& p, int x, int y) const
 {
     double f;
     if (k.kind == kVSlider)
@@ -1376,7 +1377,7 @@ double MiniScreen::valueAt(const Ctl& k, const tpl::ParamInfo& p, int x, int y) 
     return v;
 }
 
-bool MiniScreen::selectorTurn(int32_t delta)
+bool FonicScreen::selectorTurn(int32_t delta)
 {
     // The big knob steps through the sections, or through the presets while the browser is open.
     if (! delta || popup_)
@@ -1407,9 +1408,9 @@ bool MiniScreen::selectorTurn(int32_t delta)
 
 namespace
 {
-MiniScreen& screenOf(const void* plugin)
+FonicScreen& screenOf(const void* plugin)
 {
-    return static_cast<Mini*>(tpl::PluginBase::from(plugin))->screen();
+    return static_cast<Fonic*>(tpl::PluginBase::from(plugin))->screen();
 }
 
 bool preferredSize(const void*, uint16_t* w, uint16_t* h)
@@ -1444,7 +1445,7 @@ bool render1(const void* p, const sixteen_screen_surface_v1_t* s, bool full)
 }
 } // namespace
 
-const sixteen_plugin_screen_t MiniScreen::kVersion2 = {sizeof(sixteen_plugin_screen_t),
+const sixteen_plugin_screen_t FonicScreen::kVersion2 = {sizeof(sixteen_plugin_screen_t),
                                                         SIXTEEN_SCREEN_VERSION,
                                                         preferredSize,
                                                         open2,
@@ -1456,14 +1457,14 @@ const sixteen_plugin_screen_t MiniScreen::kVersion2 = {sizeof(sixteen_plugin_scr
 
 // knobs is null: a version 1 host pages through the parameters six at a time in their order, which the
 // remote-controls pages already arrange (SPEC 6).
-const sixteen_plugin_screen_v1_t MiniScreen::kVersion1 = {open1, close2, render1, touch2, turn2, nullptr, nullptr};
+const sixteen_plugin_screen_v1_t FonicScreen::kVersion1 = {open1, close2, render1, touch2, turn2, nullptr, nullptr};
 
 } // namespace
 
 const clap_plugin_t* create(const clap_host_t* host)
 {
-    auto* s = new (std::nothrow) Mini(host);
+    auto* s = new (std::nothrow) Fonic(host);
     return s ? s->clapPlugin() : nullptr;
 }
 
-} // namespace mini
+} // namespace fonic

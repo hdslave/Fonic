@@ -1,6 +1,6 @@
 import sys,copy
 sys.path.insert(0,'tools')
-from ab_compare import MicrotonicVST2,render_mini,parse_patch,map_params
+from ab_compare import MicrotonicVST2,render_fonic,parse_patch,map_params
 import numpy as np
 from scipy.signal import welch
 base=map_params(parse_patch(r'C:\Program Files\Sonic Charge\Microtonic Drum Patches\By Category\Percussion Patches\JN MetalGuiro.mtdrum'))
@@ -10,7 +10,7 @@ def get(orig):
  if orig:
   with MicrotonicVST2() as o:o.set_patch(p);z=o.render(seconds=3);x=np.mean(z,0)[64:]
  else:
-  z=render_mini(p,3,127);z=np.asarray(z,dtype=np.float32);z=np.stack([z,z]) if z.ndim==1 else z;x=np.mean(z,0)
+  z=render_fonic(p,3,127);z=np.asarray(z,dtype=np.float32);z=np.stack([z,z]) if z.ndim==1 else z;x=np.mean(z,0)
  f,P=welch(x,44100,nperseg=32768);return f,P,x
 for q in [100,1000]:
  base['noiseQ']=q;fo,Po,xo=get(1);fc,Pc,xc=get(0)

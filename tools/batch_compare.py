@@ -6,7 +6,7 @@ import numpy as np
 from pedalboard import load_plugin
 
 sys.path.insert(0, str(Path(__file__).parent))
-from ab_compare import MicrotonicVST2, render_mini, analyze, parse_patch, map_params, MINI_VST3
+from ab_compare import MicrotonicVST2, render_fonic, analyze, parse_patch, map_params, FONIC_VST3
 
 def compare_one(path, plugin, velocity=127):
     p=map_params(parse_patch(str(path)))
@@ -14,7 +14,7 @@ def compare_one(path, plugin, velocity=127):
     with MicrotonicVST2() as original:
         original.set_patch(p)
         ref=original.render(note=36,velocity=velocity,seconds=duration)
-    clone=np.asarray(render_mini(p,duration,velocity,plugin=plugin),dtype=np.float32)
+    clone=np.asarray(render_fonic(p,duration,velocity,plugin=plugin),dtype=np.float32)
     if clone.ndim==1: clone=np.stack([clone,clone])
     ref=np.pad(ref[:,63:],((0,0),(0,64)),mode='constant')
     a=analyze(ref);b=analyze(clone)
@@ -35,7 +35,7 @@ def main():
         if d.is_dir():
             xs=sorted(d.glob('*.mtdrum'))[:6]
             files.extend(xs)
-    plugin=load_plugin(str(MINI_VST3))
+    plugin=load_plugin(str(FONIC_VST3))
     rows=[]
     for i,f in enumerate(files):
         try:

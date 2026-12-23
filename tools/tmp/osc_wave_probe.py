@@ -1,6 +1,6 @@
 import sys,copy
 sys.path.insert(0,'tools')
-from ab_compare import MicrotonicVST2,render_mini,parse_patch,map_params
+from ab_compare import MicrotonicVST2,render_fonic,parse_patch,map_params
 import numpy as np
 base=map_params(parse_patch(r'C:\Program Files/Sonic Charge/Microtonic Drum Patches/By Category/Bass Drum Patches/AC BD Back.mtdrum'))
 base.update({'mix':0.0,'oscFreq':200.0,'pitchModAmt':0.0,'oscAttack':0.0,'oscDecay':5000.0,'noiseDecay':10.0,'eqGain':0.0,'level':0.0,'distort':0.0,'velOsc':0.0,'pan':0.0})
@@ -10,7 +10,7 @@ def ro(w):
   o.set_patch(p);return np.mean(o.render(seconds=.5),axis=0)
 def rc(w):
  p=copy.deepcopy(base);p['oscWave']=w
- return np.mean(np.asarray(render_mini(p,.5,127),dtype=np.float32),axis=0)
+ return np.mean(np.asarray(render_fonic(p,.5,127),dtype=np.float32),axis=0)
 for w,n in [(0,'sine'),(1,'tri'),(2,'saw')]:
  print('\n',n)
  for lab,fn in [('orig',ro),('clone',rc)]:

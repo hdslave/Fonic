@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inverse-fit Minitonic classic synth parameters to one-shot WAV files."""
+"""Inverse-fit Fonic classic synth parameters to one-shot WAV files."""
 import argparse
 import json
 import math

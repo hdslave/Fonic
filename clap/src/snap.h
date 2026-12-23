@@ -9,7 +9,7 @@
 #include <cmath>
 #include <initializer_list>
 
-namespace mini
+namespace fonic
 {
 constexpr int kModeIntervals[7][7] = {
     {0, 2, 4, 5, 7, 9, 11}, // Ionian
@@ -98,4 +98,4 @@ inline double snapTime(double ms, double bpm)
     }
     return best;
 }
-} // namespace mini
+} // namespace fonic

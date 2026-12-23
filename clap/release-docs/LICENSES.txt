@@ -1,4 +1,4 @@
-Licences of Fonic (formerly Minitonic)
+Licences of Fonic
 ==============================================
 
 1. The plug-ins

@@ -1,10 +1,10 @@
 # validate the system-identification method against the clone's known RBJ filter
 exec(open('tools/tmp/noise_system_id.py').read().split("print('mode f q")[0])
 from pedalboard import load_plugin
-from ab_compare import render_mini,MINI_VST3
-plugin=load_plugin(str(MINI_VST3))
+from ab_compare import render_fonic,FONIC_VST3
+plugin=load_plugin(str(FONIC_VST3))
 def render_clone(p):
- z=render_mini(p,3.0,127,warmup=0.0,plugin=plugin)
+ z=render_fonic(p,3.0,127,warmup=0.0,plugin=plugin)
  z=np.asarray(z,dtype=np.float32)
  if z.ndim>1:z=np.mean(z,0)
  return z

@@ -16,10 +16,10 @@ BEGIN
   BEGIN
     BLOCK "040904E4"
     BEGIN
-      VALUE "CompanyName",  "Minitonic\0"
-      VALUE "FileDescription",  "Minitonic\0"
+      VALUE "CompanyName",  "hdslave\0"
+      VALUE "FileDescription",  "Fonic\0"
       VALUE "FileVersion",  "1.0.0\0"
-      VALUE "ProductName",  "Minitonic\0"
+      VALUE "ProductName",  "Fonic\0"
       VALUE "ProductVersion",  "1.0.0\0"
     END
   END

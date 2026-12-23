@@ -4,10 +4,10 @@ sys.path.insert(0,'tools')
 import numpy as np
 from scipy.signal import welch
 from pedalboard import load_plugin
-from ab_compare import MicrotonicVST2,parse_patch,map_params,render_mini,MINI_VST3
+from ab_compare import MicrotonicVST2,parse_patch,map_params,render_fonic,FONIC_VST3
 base=map_params(parse_patch(r'C:\Program Files/Sonic Charge/Microtonic Drum Patches/By Category/Effect Patches/AC FX Raw.mtdrum'))
 base.update({'mix':0,'noiseStereo':0,'distort':0,'level':0,'velOsc':0,'eqGain':0,'pan':0,'oscAttack':0,'oscDecay':10000,'pitchModAmt':0})
-plugin=load_plugin(str(MINI_VST3))
+plugin=load_plugin(str(FONIC_VST3))
 def peaks(x,fr):
  f,ps=welch(x,44100,nperseg=32768,noverlap=16384)
  # report strongest bins excluding DC and exact harmonic series up to nyquist, plus harmonic power ratios
@@ -32,7 +32,7 @@ for wave in [0,1,2]:
   for orig in [1,0]:
    if orig:
     with MicrotonicVST2() as o:o.set_patch(p);z=o.render(seconds=.8,warmup=.2)
-   else:z=render_mini(p,.8,127,warmup=.2,plugin=plugin)
+   else:z=render_fonic(p,.8,127,warmup=.2,plugin=plugin)
    z=np.asarray(z,dtype=np.float32);z=np.stack([z,z]) if z.ndim==1 else z
    x=np.mean(z,0)[int(.2*44100):int(.7*44100)]
    rows.append(peaks(x,fr))

@@ -2,18 +2,18 @@ import sys,copy
 sys.path.insert(0,'tools')
 import numpy as np
 from pedalboard import load_plugin
-from ab_compare import MicrotonicVST2,parse_patch,map_params,render_mini,MINI_VST3
+from ab_compare import MicrotonicVST2,parse_patch,map_params,render_fonic,FONIC_VST3
 sr=44100
 base=map_params(parse_patch(r'C:\Program Files\Sonic Charge\Microtonic Drum Patches\By Category\Bass Drum Patches\AC BD Back.mtdrum'))
 base.update({'mix':1,'distort':0,'eqGain':0,'noiseEnvShape':0,'noiseDecay':10000,'oscDecay':10,'velNoise':0,'pan':0,'level':0,'noiseStereo':0,'noiseFiltMode':0,'noiseFiltFreq':20000,'noiseQ':.707,'pitchModAmt':0})
-plugin=load_plugin(str(MINI_VST3))
+plugin=load_plugin(str(FONIC_VST3))
 def mono(z):
  z=np.asarray(z,dtype=np.float32);z=np.stack([z,z]) if z.ndim==1 else z
  return np.mean(z,0)
 def rend(p,orig,warm):
  if orig:
   with MicrotonicVST2() as o:o.set_patch(p);return mono(o.render(seconds=.8,warmup=warm))[63:]
- return mono(render_mini(p,.8,127,warmup=warm,plugin=plugin))
+ return mono(render_fonic(p,.8,127,warmup=warm,plugin=plugin))
 def avgpower(p,orig):
  # different warmups decorrelate noise enough for envelope power estimates
  arr=[]

@@ -1,6 +1,6 @@
 import sys,copy
 sys.path.insert(0,'tools')
-from ab_compare import MicrotonicVST2,render_mini,parse_patch,map_params,db
+from ab_compare import MicrotonicVST2,render_fonic,parse_patch,map_params,db
 import numpy as np
 from scipy.signal import hilbert
 base=map_params(parse_patch(r'C:\Program Files\Sonic Charge\Microtonic Drum Patches\By Category\Bass Drum Patches\AC BD Back.mtdrum'))
@@ -9,7 +9,7 @@ def ro():
  with MicrotonicVST2() as o:
   o.set_patch(base);x=np.mean(o.render(seconds=.4),axis=0)
  return x[64:] # compensate measured latency
-def rc():return np.mean(np.asarray(render_mini(base,.4,127),dtype=np.float32),axis=0)
+def rc():return np.mean(np.asarray(render_fonic(base,.4,127),dtype=np.float32),axis=0)
 a=ro();b=rc()
 # trim same
 n=min(len(a),len(b));a=a[:n];b=b[:n]

@@ -101,7 +101,7 @@ pitch, attack and decay. The panel and browser keep the Fonic logo.
 ![Fonic panel on the SP-16](screen.png)
 
 The SP-16 screen uses the Fonic name. The CLAP ID, saved parameters
-and 430 factory presets stay compatible with Minitonic.
+and 430 factory presets are those of the first release.
 
 Tap a section to put its parameters on the encoders. The lime tab
 shows which section has focus. Drag a blue dial vertically or move a
@@ -236,7 +236,7 @@ Parameter IDs, preset keys, the state format and the asymmetric distortion curve
 
 Control smoothing follows a 32-sample grid starting at each hit. On ARMv7 the stereo mixer uses NEON for
 long enough spans with both channels active, round-to-nearest and flush-to-zero. Run
-`ctest --test-dir clap/build --output-on-failure` for the desktop suite. The `mini_voice` test also checks
+`ctest --test-dir clap/build --output-on-failure` for the desktop suite. The `fonic_voice` test also checks
 the scalar and vector paths on ARM using one-frame renders as the reference.
 
 Unzip the ZIP at the root of the stick. `release-docs/` is the documentation payload shipped beside the plug-in.

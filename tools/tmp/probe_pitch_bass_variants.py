@@ -6,7 +6,7 @@ for patch in ['SC BD March','RD HKick1','SC BD Turbine','AC BD Back']:
  base.update({'mix':0,'eqGain':0,'velOsc':0,'distort':0,'level':0,'pan':0,'noiseDecay':10})
  with MicrotonicVST2() as orig:
   orig.set_patch(base);xo=mono(orig.render(seconds=.8,warmup=.1))[63:]
- xc=mono(render_mini(base,.8,127,warmup=.1,plugin=plugin))
+ xc=mono(render_fonic(base,.8,127,warmup=.1,plugin=plugin))
  fo,fc=instfreq(xo),instfreq(xc)
  print('\n',patch,'ms O/C Hz')
  for ms in [0,20,50,100,200,300,400,600]:

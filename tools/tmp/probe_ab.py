@@ -1,13 +1,13 @@
 import sys, copy
 sys.path.insert(0,'tools')
-from ab_compare import MicrotonicVST2, render_mini, analyze, parse_patch, map_params
+from ab_compare import MicrotonicVST2, render_fonic, analyze, parse_patch, map_params
 import numpy as np
 
 def pair(p, dur=1.0, vel=127):
     with MicrotonicVST2() as o:
         o.set_patch(p)
         a=o.render(seconds=dur,velocity=vel)
-    b=np.asarray(render_mini(p,dur,vel),dtype=np.float32)
+    b=np.asarray(render_fonic(p,dur,vel),dtype=np.float32)
     if b.ndim==1: b=np.stack([b,b])
     return analyze(a),analyze(b),a,b
 

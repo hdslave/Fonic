@@ -39,7 +39,7 @@ EventPtrs=ctypes.POINTER(VstMidiEvent)*2
 class VstEvents(ctypes.Structure):
     _fields_=[('numEvents',ctypes.c_int32),('reserved',VstIntPtr),('events',EventPtrs)]
 
-path=os.environ.get('MINITONIC_REFERENCE_DLL', r'C:\VSTs\Sonic Charge\Microtonic.dll')
+path=os.environ.get('FONIC_REFERENCE_DLL', r'C:\VSTs\Sonic Charge\Microtonic.dll')
 lib=ctypes.CDLL(path)
 entry=lib.VSTPluginMain; entry.restype=ctypes.c_void_p; entry.argtypes=[MASTER]
 ep=entry(master); eff=ctypes.cast(ep,ctypes.POINTER(AEffect)).contents

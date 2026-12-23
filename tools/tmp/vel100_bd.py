@@ -3,8 +3,8 @@ from pathlib import Path
 sys.path.insert(0,'tools')
 from batch_compare import compare_one
 from pedalboard import load_plugin
-from ab_compare import MINI_VST3
-pl=load_plugin(str(MINI_VST3))
+from ab_compare import FONIC_VST3
+pl=load_plugin(str(FONIC_VST3))
 fs=sorted(Path(r'C:\Program Files\Sonic Charge\Microtonic Drum Patches\By Category\Bass Drum Patches').glob('*.mtdrum'))
 rows=[]
 for f in fs:

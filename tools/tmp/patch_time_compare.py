@@ -1,11 +1,11 @@
 import sys,copy
 sys.path.insert(0,'tools')
-from ab_compare import MicrotonicVST2,render_mini,parse_patch,map_params,analyze
+from ab_compare import MicrotonicVST2,render_fonic,parse_patch,map_params,analyze
 import numpy as np
 
 def pair(p,dur=1):
  with MicrotonicVST2() as o:o.set_patch(p);a=o.render(seconds=dur);a=np.pad(a[:,64:],((0,0),(0,64)),mode='constant')
- b=render_mini(p,dur,127);b=np.asarray(b,dtype=np.float32);b=np.stack([b,b]) if b.ndim==1 else b
+ b=render_fonic(p,dur,127);b=np.asarray(b,dtype=np.float32);b=np.stack([b,b]) if b.ndim==1 else b
  return np.mean(a,0),np.mean(b,0)
 def report(label,p):
  a,b=pair(p)

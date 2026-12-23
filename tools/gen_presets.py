@@ -2,7 +2,7 @@
 """Bake Presets/<Category>/<Name>.vstpreset into clap/src/preset_data.inc for the CLAP port.
 
 The .vstpreset files hold JUCE plain parameter values (Hz, ms, dB, ...). The CLAP plug-in stores
-0..1 or ranged values and maps them in minitonic.cpp. Selected factory patches keep their
+0..1 or ranged values and maps them in fonic.cpp. Selected factory patches keep their
 percussive CLAP attacks. Use --source-attacks to hear the unmodified source times.
 """
 import argparse
@@ -15,7 +15,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 SRC = os.path.join(ROOT, "Presets")
 OUT = os.path.join(ROOT, "clap", "src", "preset_data.inc")
 
-# parameter order must match enum Param in minitonic.cpp
+# parameter order must match enum Param in fonic.cpp
 ORDER = [
     "oscWave", "oscFreq", "pitchModShape", "pitchModAmt", "pitchModRate", "oscAttack", "oscDecay",
     "noiseFiltMode", "noiseFiltFreq", "noiseQ", "noiseEnvShape", "noiseAttack", "noiseDecay", "noiseStereo",

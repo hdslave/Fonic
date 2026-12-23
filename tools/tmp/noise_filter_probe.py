@@ -1,6 +1,6 @@
 import sys,copy
 sys.path.insert(0,'tools')
-from ab_compare import MicrotonicVST2,render_mini,parse_patch,map_params,db
+from ab_compare import MicrotonicVST2,render_fonic,parse_patch,map_params,db
 import numpy as np
 base=map_params(parse_patch(r'C:\Program Files\Sonic Charge\Microtonic Drum Patches\By Category\Bass Drum Patches\AC BD Back.mtdrum'))
 def patch(mode,freq,q):
@@ -10,7 +10,7 @@ def patch(mode,freq,q):
 def render_orig(p):
  with MicrotonicVST2() as o:
   o.set_patch(p);return np.mean(o.render(seconds=2),axis=0)
-def render_clone(p):return np.mean(np.asarray(render_mini(p,2,127),dtype=np.float32),axis=0)
+def render_clone(p):return np.mean(np.asarray(render_fonic(p,2,127),dtype=np.float32),axis=0)
 def bands(x,sr=44100):
  x=x[1024:];n=min(len(x),2**17);x=x[:n]*np.hanning(n)
  X=np.abs(np.fft.rfft(x))**2;f=np.fft.rfftfreq(n,1/sr)

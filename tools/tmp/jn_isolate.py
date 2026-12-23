@@ -2,13 +2,13 @@ import sys,copy
 sys.path.insert(0,'tools')
 import numpy as np
 from pedalboard import load_plugin
-from ab_compare import MicrotonicVST2,render_mini,analyze,parse_patch,map_params,MINI_VST3
+from ab_compare import MicrotonicVST2,render_fonic,analyze,parse_patch,map_params,FONIC_VST3
 path=r'C:\Program Files\Sonic Charge\Microtonic Drum Patches\By Category\Percussion Patches\JN MetalGuiro.mtdrum'
 base=map_params(parse_patch(path));dur=2.0
-plugin=load_plugin(str(MINI_VST3))
+plugin=load_plugin(str(FONIC_VST3))
 def comp(p,tag):
  with MicrotonicVST2() as o:o.set_patch(p);ref=o.render(seconds=dur)
- cl=np.asarray(render_mini(p,dur,127,plugin=plugin),dtype=np.float32)
+ cl=np.asarray(render_fonic(p,dur,127,plugin=plugin),dtype=np.float32)
  if cl.ndim==1:cl=np.stack([cl,cl])
  ref=np.pad(ref[:,64:],((0,0),(0,64)),mode='constant')
  a=analyze(ref);b=analyze(cl)

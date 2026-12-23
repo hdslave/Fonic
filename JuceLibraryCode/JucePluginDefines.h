@@ -41,13 +41,13 @@
  #define JucePlugin_Enable_ARA             0
 #endif
 #ifndef  JucePlugin_Name
- #define JucePlugin_Name                   "Minitonic"
+ #define JucePlugin_Name                   "Fonic"
 #endif
 #ifndef  JucePlugin_Desc
- #define JucePlugin_Desc                   "Minitonic"
+ #define JucePlugin_Desc                   "Fonic"
 #endif
 #ifndef  JucePlugin_Manufacturer
- #define JucePlugin_Manufacturer           "Minitonic"
+ #define JucePlugin_Manufacturer           "hdslave x nicokaniak"
 #endif
 #ifndef  JucePlugin_ManufacturerWebsite
  #define JucePlugin_ManufacturerWebsite    ""
@@ -104,10 +104,10 @@
  #define JucePlugin_AUSubType              JucePlugin_PluginCode
 #endif
 #ifndef  JucePlugin_AUExportPrefix
- #define JucePlugin_AUExportPrefix         MinitonicAU
+ #define JucePlugin_AUExportPrefix         FonicAU
 #endif
 #ifndef  JucePlugin_AUExportPrefixQuoted
- #define JucePlugin_AUExportPrefixQuoted   "MinitonicAU"
+ #define JucePlugin_AUExportPrefixQuoted   "FonicAU"
 #endif
 #ifndef  JucePlugin_AUManufacturerCode
  #define JucePlugin_AUManufacturerCode     JucePlugin_ManufacturerCode
@@ -116,7 +116,7 @@
  #define JucePlugin_CFBundleIdentifier     io.github.minitonic.minitonic
 #endif
 #ifndef  JucePlugin_AAXIdentifier
- #define JucePlugin_AAXIdentifier          com.Minitonic.Minitonic
+ #define JucePlugin_AAXIdentifier          com.hdslave.Fonic
 #endif
 #ifndef  JucePlugin_AAXManufacturerCode
  #define JucePlugin_AAXManufacturerCode    JucePlugin_ManufacturerCode
@@ -140,7 +140,7 @@
  #define JucePlugin_IAASubType             JucePlugin_PluginCode
 #endif
 #ifndef  JucePlugin_IAAName
- #define JucePlugin_IAAName                "Minitonic: Minitonic"
+ #define JucePlugin_IAAName                "hdslave x nicokaniak: Fonic"
 #endif
 #ifndef  JucePlugin_VSTNumMidiInputs
  #define JucePlugin_VSTNumMidiInputs       16
@@ -155,10 +155,10 @@
  #define JucePlugin_ARATransformationFlags  0
 #endif
 #ifndef  JucePlugin_ARAFactoryID
- #define JucePlugin_ARAFactoryID           "com.Minitonic.Minitonic.factory"
+ #define JucePlugin_ARAFactoryID           "com.hdslave.Fonic.factory"
 #endif
 #ifndef  JucePlugin_ARADocumentArchiveID
- #define JucePlugin_ARADocumentArchiveID   "com.Minitonic.Minitonic.aradocumentarchive.1.0.0"
+ #define JucePlugin_ARADocumentArchiveID   "com.hdslave.Fonic.aradocumentarchive.1.0.0"
 #endif
 #ifndef  JucePlugin_ARACompatibleArchiveIDs
  #define JucePlugin_ARACompatibleArchiveIDs  ""

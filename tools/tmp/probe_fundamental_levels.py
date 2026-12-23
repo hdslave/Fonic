@@ -2,16 +2,16 @@ import sys,copy
 sys.path.insert(0,'tools')
 import numpy as np
 from pedalboard import load_plugin
-from ab_compare import MicrotonicVST2,parse_patch,map_params,render_mini,MINI_VST3
+from ab_compare import MicrotonicVST2,parse_patch,map_params,render_fonic,FONIC_VST3
 sr=44100
 base=map_params(parse_patch(r'C:\Program Files/Sonic Charge\Microtonic Drum Patches/By Category/Effect Patches/AC FX Raw.mtdrum'))
 base.update({'mix':0,'noiseStereo':0,'distort':0,'level':0,'velOsc':0,'eqGain':0,'pan':0,'oscAttack':0,'oscDecay':10000,'pitchModAmt':0,'noiseDecay':10})
-plugin=load_plugin(str(MINI_VST3))
+plugin=load_plugin(str(FONIC_VST3))
 def render(p,orig):
  if orig:
   with MicrotonicVST2() as o:o.set_patch(p);z=o.render(seconds=.8,warmup=.1)
   return np.mean(np.asarray(z),axis=0)[63:]
- z=render_mini(p,.8,127,warmup=.1,plugin=plugin);z=np.asarray(z);z=np.stack([z,z]) if z.ndim==1 else z
+ z=render_fonic(p,.8,127,warmup=.1,plugin=plugin);z=np.asarray(z);z=np.stack([z,z]) if z.ndim==1 else z
  return np.mean(z,axis=0)
 def fundamp(x,fapprox):
  x=x[int(.3*sr):int(.6*sr)].astype(float);n=len(x)

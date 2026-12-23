@@ -4,10 +4,10 @@ sys.path.insert(0,'tools')
 import numpy as np
 from pedalboard import load_plugin
 from batch_compare import compare_one
-from ab_compare import MINI_VST3
+from ab_compare import FONIC_VST3
 root=Path(r'C:\Program Files\Sonic Charge\Microtonic Drum Patches\By Category')
 names=['Percussion Patches/JN MetalGuiro.mtdrum','PO32 Factory Patches/PO32 12L (clap short).mtdrum','PO32 Factory Patches/PO32 10L (rimshot).mtdrum','Percussion Patches/AC Tom Moody.mtdrum','Hi-hats And Cymbal Patches/DS CH ZeBass.mtdrum','Hi-hats And Cymbal Patches/AC HH Raw.mtdrum','Snare Drum Patches/AC SD Back.mtdrum','Percussion Patches/AC Clap China.mtdrum','Percussion Patches/AC Perc Dito.mtdrum','Effect Patches/AC FX Raw.mtdrum']
-plugin=load_plugin(str(MINI_VST3))
+plugin=load_plugin(str(FONIC_VST3))
 for n in names:
  try:
   r=compare_one(root/n,plugin)

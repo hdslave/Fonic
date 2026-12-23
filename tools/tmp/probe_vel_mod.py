@@ -15,7 +15,7 @@ for vm in [0.0,0.5,0.875,1.0,1.5,2.0]:
         for v in [127,100,64,32]:
             if src=='o':
                 with MicrotonicVST2() as o: o.set_patch(p);x=o.render(note=36,velocity=v,seconds=.3).mean(0)
-            else: x=render_mini(p,.3,v).mean(0)
+            else: x=render_fonic(p,.3,v).mean(0)
             res.append(semis(x))
         row.append(res)
     print(vm,'orig',np.round(row[0],1),'clone',np.round(row[1],1))

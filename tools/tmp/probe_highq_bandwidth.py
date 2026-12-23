@@ -3,11 +3,11 @@ sys.path.insert(0,'tools')
 import numpy as np
 from scipy.signal import welch,hilbert
 from pedalboard import load_plugin
-from ab_compare import MicrotonicVST2,parse_patch,map_params,render_mini,MINI_VST3
+from ab_compare import MicrotonicVST2,parse_patch,map_params,render_fonic,FONIC_VST3
 sr=44100
 base=map_params(parse_patch(r'C:\Program Files\Sonic Charge\Microtonic Drum Patches\By Category\Pitched Patches\SC Bass Katalys.mtdrum'))
 base.update({'mix':1,'distort':0,'eqGain':0,'noiseEnvShape':0,'noiseAttack':0,'noiseDecay':10000,'oscDecay':10,'velNoise':0,'pan':0,'level':0,'noiseStereo':0,'noiseFiltMode':1,'noiseFiltFreq':65.406394})
-plugin=load_plugin(str(MINI_VST3))
+plugin=load_plugin(str(FONIC_VST3))
 def mono(z):
  z=np.asarray(z);z=np.stack([z,z]) if z.ndim==1 else z
  return np.mean(z,0)
@@ -15,7 +15,7 @@ print('q tag peakHz peakDb bw3db bw10db ac50ms ac200ms ac500ms rms0-1 rms1-3')
 for q in [100,300,1000,1678.80432189]:
  p=copy.deepcopy(base);p['noiseQ']=q
  with MicrotonicVST2() as o:o.set_patch(p);xo=mono(o.render(seconds=7,warmup=.1))[63:]
- xc=mono(render_mini(p,7,127,warmup=.1,plugin=plugin))
+ xc=mono(render_fonic(p,7,127,warmup=.1,plugin=plugin))
  for tag,x in [('orig',xo),('clone',xc)]:
   # Welch with long segments for narrowband resolution
   xx=x[int(.2*sr):int(6.5*sr)]

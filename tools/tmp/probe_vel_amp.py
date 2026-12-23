@@ -11,6 +11,6 @@ for which,mix in [('osc',0.0),('noise',1.0)]:
     r=[];c=[]
     for v in [127,100,64,32]:
         with MicrotonicVST2() as o:o.set_patch(p);r.append(rms(o.render(note=36,velocity=v,seconds=.4).mean(0)))
-        c.append(rms(render_mini(p,.4,v).mean(0)))
+        c.append(rms(render_fonic(p,.4,v).mean(0)))
     r=20*np.log10(np.array(r)/r[0]);c=20*np.log10(np.array(c)/c[0])
     print(which,vs,'orig dB',np.round(r,1),'clone',np.round(c,1))

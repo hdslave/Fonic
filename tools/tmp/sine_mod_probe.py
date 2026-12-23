@@ -1,6 +1,6 @@
 import sys,copy
 sys.path.insert(0,'tools')
-from ab_compare import MicrotonicVST2,render_mini,parse_patch,map_params
+from ab_compare import MicrotonicVST2,render_fonic,parse_patch,map_params
 import numpy as np
 from scipy.signal import hilbert
 base=map_params(parse_patch(r'C:\Program Files/Sonic Charge/Microtonic Drum Patches/By Category/Bass Drum Patches/AC BD Back.mtdrum'))
@@ -10,7 +10,7 @@ def inst(x):
 for rate in [1,10,100,500,1000,2000]:
  p=copy.deepcopy(base);p['pitchModRate']=rate
  with MicrotonicVST2() as o:o.set_patch(p);a=o.render(seconds=.3)
- b=render_mini(p,.3,127);b=np.asarray(b,dtype=np.float32);b=np.stack([b,b]) if b.ndim==1 else b
+ b=render_fonic(p,.3,127);b=np.asarray(b,dtype=np.float32);b=np.stack([b,b]) if b.ndim==1 else b
  fa,fb=inst(a)[62:],inst(b)
  print('\nrate',rate)
  print('orig',np.round(np.median(fa[:200].reshape(-1,20),axis=1),1))

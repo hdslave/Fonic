@@ -1,6 +1,6 @@
 import sys,copy
 sys.path.insert(0,'tools')
-from ab_compare import MicrotonicVST2,render_mini,parse_patch,map_params
+from ab_compare import MicrotonicVST2,render_fonic,parse_patch,map_params
 import numpy as np
 from scipy.signal import hilbert
 path=r'C:\Program Files/Sonic Charge/Microtonic Drum Patches/By Category/Percussion Patches/DS Tom Blizzard.mtdrum'
@@ -9,7 +9,7 @@ print({k:p[k] for k in ['oscWave','oscFreq','oscDecay','pitchModShape','pitchMod
 def pair(p):
  with MicrotonicVST2() as o:
   o.set_patch(p);a=o.render(seconds=.5)
- b=render_mini(p,.5,127);b=np.asarray(b,dtype=np.float32);b=np.stack([b,b]) if b.ndim==1 else b
+ b=render_fonic(p,.5,127);b=np.asarray(b,dtype=np.float32);b=np.stack([b,b]) if b.ndim==1 else b
  return a,b
 def inst(x):
  x=np.mean(x,0);z=hilbert(x);return np.diff(np.unwrap(np.angle(z)))*44100/(2*np.pi)

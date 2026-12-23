@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Convert Sonic Charge Microtonic .mtdrum patches into Minitonic .vstpreset files.
+"""Convert Sonic Charge Microtonic .mtdrum patches into Fonic .vstpreset files.
 
 Reads the text patch format from the Microtonic Drum Patches folder, maps the values
-into Minitonic's parameter units/ranges, and writes one .vstpreset per patch,
+into Fonic's parameter units/ranges, and writes one .vstpreset per patch,
 mirroring the category folders. Run:
 
     python tools/convert_presets.py
@@ -17,7 +17,7 @@ import sys
 SRC = r"C:\Program Files\Sonic Charge\Microtonic Drum Patches\By Category"
 DST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Presets")
 
-# component class id of the Minitonic VST3, from moduleinfo.json
+# component class id of the Fonic VST3, from moduleinfo.json
 CID = "ABCDEF019182FAEB4D616E7541647070"
 
 WAVE = {"Sine": 0, "Triangle": 1, "Saw": 2}
@@ -48,7 +48,7 @@ def parse_patch(path):
 
 
 def map_params(d):
-    """.mtdrum units -> Minitonic plain parameter values."""
+    """.mtdrum units -> Fonic plain parameter values."""
     p = {}
     p["oscWave"] = float(WAVE.get(d.get("OscWave", "Sine"), 0))
     p["oscFreq"] = clamp(num(d.get("OscFreq", "100")), 20.0, 20000.0)

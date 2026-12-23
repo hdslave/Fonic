@@ -2,14 +2,14 @@
 //
 // The bundled factory presets (SPEC 8, Presets). They live inside the .clap: the provider declares one location of
 // kind PLUGIN (no path), lists each preset with its load key and category, and names the plug-in it belongs to.
-// The host passes the load key back to clap.preset-load (Mini::loadPreset). User presets are the host's business.
+// The host passes the load key back to clap.preset-load (Fonic::loadPreset). User presets are the host's business.
 #include "presets.h"
-#include "minitonic.h"
+#include "fonic.h"
 
 #include <cstring>
 #include <new>
 
-namespace mini
+namespace fonic
 {
 const Preset kPresets[] = {
 #include "preset_data.inc"
@@ -19,7 +19,7 @@ const uint32_t kPresetCount = sizeof kPresets / sizeof kPresets[0];
 namespace
 {
 const clap_preset_discovery_provider_descriptor_t kProvider = {CLAP_VERSION_INIT, "io.github.minitonic.minitonic.presets",
-                                                               "Fonic presets", "Minitonic"};
+                                                               "Fonic presets", "hdslave x nicokaniak"};
 
 struct Provider
 {
@@ -89,4 +89,4 @@ const clap_preset_discovery_provider_t* factoryCreate(const clap_preset_discover
 
 const clap_preset_discovery_factory_t kPresetDiscoveryFactory = {factoryCount, factoryDescriptor, factoryCreate};
 
-} // namespace mini
+} // namespace fonic

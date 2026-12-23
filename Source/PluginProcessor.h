@@ -26,12 +26,12 @@ struct TimeSnapSettings
 };
 
 //==============================================================================
-class MinitonicAudioProcessor  : public juce::AudioProcessor
+class FonicAudioProcessor  : public juce::AudioProcessor
 {
 public:
     //==============================================================================
-    MinitonicAudioProcessor();
-    ~MinitonicAudioProcessor() override;
+    FonicAudioProcessor();
+    ~FonicAudioProcessor() override;
 
     //==============================================================================
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
@@ -85,5 +85,5 @@ private:
     static std::unique_ptr<juce::FileLogger> logger;
     static int loggerRefCount;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MinitonicAudioProcessor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FonicAudioProcessor)
 };

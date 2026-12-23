@@ -2,16 +2,16 @@ import sys,copy
 sys.path.insert(0,'tools')
 import numpy as np
 from pedalboard import load_plugin
-from ab_compare import MicrotonicVST2,parse_patch,map_params,render_mini,MINI_VST3
+from ab_compare import MicrotonicVST2,parse_patch,map_params,render_fonic,FONIC_VST3
 sr=44100
 base=map_params(parse_patch(r'C:\Program Files/Sonic Charge\Microtonic Drum Patches\By Category\Bass Drum Patches\AC BD Back.mtdrum'))
 base.update({'oscWave':0,'oscFreq':100,'oscAttack':0,'oscDecay':10000,'pitchModAmt':0,'noiseDecay':10,'noiseAttack':0,'noiseStereo':0,'mix':0,'distort':0,'eqGain':0,'level':0,'velOsc':0,'velNoise':0,'velMod':0,'pan':0})
-plugin=load_plugin(str(MINI_VST3))
+plugin=load_plugin(str(FONIC_VST3))
 def rend(p,orig):
  if orig:
   with MicrotonicVST2() as o:o.set_patch(p);z=o.render(seconds=.7,warmup=.1)
   return np.mean(z,0)[63:]
- z=render_mini(p,.7,127,warmup=.1,plugin=plugin);z=np.asarray(z,dtype=np.float32);z=np.stack([z,z]) if z.ndim==1 else z
+ z=render_fonic(p,.7,127,warmup=.1,plugin=plugin);z=np.asarray(z,dtype=np.float32);z=np.stack([z,z]) if z.ndim==1 else z
  return np.mean(z,0)
 def coeffs(x):
  # exact 20 cycles of 100 Hz, steady state; return complex harmonic coefficients cosine/sine magnitudes

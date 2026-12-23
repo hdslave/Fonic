@@ -2,8 +2,8 @@
 #include "PluginEditor.h"
 #include <cmath>
 
-std::unique_ptr<juce::FileLogger> MinitonicAudioProcessor::logger;
-int MinitonicAudioProcessor::loggerRefCount = 0;
+std::unique_ptr<juce::FileLogger> FonicAudioProcessor::logger;
+int FonicAudioProcessor::loggerRefCount = 0;
 
 namespace
 {
@@ -137,7 +137,7 @@ juce::NormalisableRange<float> makeFrequencySnapRange (PitchSnapSettings& settin
 }
 
 //==============================================================================
-juce::AudioProcessorValueTreeState::ParameterLayout MinitonicAudioProcessor::createParameterLayout (PitchSnapSettings& pitchSnap, TimeSnapSettings& timeSnap)
+juce::AudioProcessorValueTreeState::ParameterLayout FonicAudioProcessor::createParameterLayout (PitchSnapSettings& pitchSnap, TimeSnapSettings& timeSnap)
 {
     using APF = juce::AudioParameterFloat;
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
@@ -274,7 +274,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout MinitonicAudioProcessor::cre
 }
 
 //==============================================================================
-MinitonicAudioProcessor::MinitonicAudioProcessor()
+FonicAudioProcessor::FonicAudioProcessor()
      : AudioProcessor (BusesProperties()
                        .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
        apvts (*this, nullptr, "PARAMETERS", createParameterLayout (pitchSnap, timeSnap))
@@ -283,25 +283,25 @@ MinitonicAudioProcessor::MinitonicAudioProcessor()
     if (loggerRefCount++ == 0)
     {
         auto logFile = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-                           .getChildFile ("Minitonic").getChildFile ("Minitonic.log");
+                           .getChildFile ("Fonic").getChildFile ("Fonic.log");
         logFile.getParentDirectory().createDirectory();
         logger = std::unique_ptr<juce::FileLogger> (juce::FileLogger::createDefaultAppLogger (
                                                         logFile.getParentDirectory().getFullPathName(),
                                                         logFile.getFileName(),
-                                                        "Minitonic log"));
+                                                        "Fonic log"));
         juce::Logger::setCurrentLogger (logger.get());
     }
 
-    juce::Logger::writeToLog ("Minitonic instance created");
+    juce::Logger::writeToLog ("Fonic instance created");
 
     jassert (DrumVoice::selfTest()); // debug builds: fail loudly if the voice is broken
     jassert (pitchSnapSelfTest());
     jassert (timeSnapSelfTest());
 }
 
-MinitonicAudioProcessor::~MinitonicAudioProcessor()
+FonicAudioProcessor::~FonicAudioProcessor()
 {
-    juce::Logger::writeToLog ("Minitonic instance destroyed");
+    juce::Logger::writeToLog ("Fonic instance destroyed");
 
     if (--loggerRefCount == 0)
     {
@@ -311,12 +311,12 @@ MinitonicAudioProcessor::~MinitonicAudioProcessor()
 }
 
 //==============================================================================
-const juce::String MinitonicAudioProcessor::getName() const
+const juce::String FonicAudioProcessor::getName() const
 {
     return JucePlugin_Name;
 }
 
-bool MinitonicAudioProcessor::acceptsMidi() const
+bool FonicAudioProcessor::acceptsMidi() const
 {
    #if JucePlugin_WantsMidiInput
     return true;
@@ -325,7 +325,7 @@ bool MinitonicAudioProcessor::acceptsMidi() const
    #endif
 }
 
-bool MinitonicAudioProcessor::producesMidi() const
+bool FonicAudioProcessor::producesMidi() const
 {
    #if JucePlugin_ProducesMidiOutput
     return true;
@@ -334,7 +334,7 @@ bool MinitonicAudioProcessor::producesMidi() const
    #endif
 }
 
-bool MinitonicAudioProcessor::isMidiEffect() const
+bool FonicAudioProcessor::isMidiEffect() const
 {
    #if JucePlugin_IsMidiEffect
     return true;
@@ -343,37 +343,37 @@ bool MinitonicAudioProcessor::isMidiEffect() const
    #endif
 }
 
-double MinitonicAudioProcessor::getTailLengthSeconds() const
+double FonicAudioProcessor::getTailLengthSeconds() const
 {
     return (double) const_cast<DrumVoice&> (voice).getTailSeconds();
 }
 
-int MinitonicAudioProcessor::getNumPrograms()
+int FonicAudioProcessor::getNumPrograms()
 {
     return 1;   // NB: some hosts don't cope very well if you tell them there are 0 programs,
                 // so this should be at least 1, even if you're not really implementing programs.
 }
 
-int MinitonicAudioProcessor::getCurrentProgram()
+int FonicAudioProcessor::getCurrentProgram()
 {
     return 0;
 }
 
-void MinitonicAudioProcessor::setCurrentProgram (int index)
+void FonicAudioProcessor::setCurrentProgram (int index)
 {
 }
 
-const juce::String MinitonicAudioProcessor::getProgramName (int index)
+const juce::String FonicAudioProcessor::getProgramName (int index)
 {
     return {};
 }
 
-void MinitonicAudioProcessor::changeProgramName (int index, const juce::String& newName)
+void FonicAudioProcessor::changeProgramName (int index, const juce::String& newName)
 {
 }
 
 //==============================================================================
-void MinitonicAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
+void FonicAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     voice.prepare (sampleRate);
     monoBuffer.setSize (2, samplesPerBlock);
@@ -381,13 +381,13 @@ void MinitonicAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBl
                               + " block=" + juce::String (samplesPerBlock));
 }
 
-void MinitonicAudioProcessor::releaseResources()
+void FonicAudioProcessor::releaseResources()
 {
     voice.reset();
 }
 
 #ifndef JucePlugin_PreferredChannelConfigurations
-bool MinitonicAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+bool FonicAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     // synth: no inputs, mono or stereo out
     if (layouts.getMainInputChannelSet() != juce::AudioChannelSet::disabled())
@@ -401,7 +401,7 @@ bool MinitonicAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts
 }
 #endif
 
-void MinitonicAudioProcessor::resnapParameters()
+void FonicAudioProcessor::resnapParameters()
 {
     for (bool noise : { false, true })
     {
@@ -431,7 +431,7 @@ void MinitonicAudioProcessor::resnapParameters()
     }
 }
 
-void MinitonicAudioProcessor::pushParamsToVoice()
+void FonicAudioProcessor::pushParamsToVoice()
 {
     DrumVoice::Params p;
     auto get = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
@@ -466,7 +466,7 @@ void MinitonicAudioProcessor::pushParamsToVoice()
     voice.setParams (p);
 }
 
-void MinitonicAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
+void FonicAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
 {
     juce::ScopedNoDenormals noDenormals;
     buffer.clear();
@@ -508,24 +508,24 @@ void MinitonicAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
 }
 
 //==============================================================================
-bool MinitonicAudioProcessor::hasEditor() const
+bool FonicAudioProcessor::hasEditor() const
 {
     return true;
 }
 
-juce::AudioProcessorEditor* MinitonicAudioProcessor::createEditor()
+juce::AudioProcessorEditor* FonicAudioProcessor::createEditor()
 {
-    return new MinitonicAudioProcessorEditor (*this);
+    return new FonicAudioProcessorEditor (*this);
 }
 
 //==============================================================================
-void MinitonicAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
+void FonicAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     if (auto xml = apvts.copyState().createXml())
         copyXmlToBinary (*xml, destData);
 }
 
-void MinitonicAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
+void FonicAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     // presets generated offline carry plain-text XML; host-saved states are binary XML
     auto xml = getXmlFromBinary (data, sizeInBytes);
@@ -552,5 +552,5 @@ void MinitonicAudioProcessor::setStateInformation (const void* data, int sizeInB
 // This creates new instances of the plugin..
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
-    return new MinitonicAudioProcessor();
+    return new FonicAudioProcessor();
 }

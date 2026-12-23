@@ -3,8 +3,8 @@
 
 #include <clap/clap.h>
 
-namespace mini
+namespace fonic
 {
 extern const clap_plugin_descriptor_t kDescriptor;
 const clap_plugin_t* create(const clap_host_t* host);
-} // namespace mini
+} // namespace fonic

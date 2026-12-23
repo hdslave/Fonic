@@ -5,7 +5,7 @@
 #include <cstdio>
 #include <cstring>
 
-namespace mini::panel
+namespace fonic::panel
 {
 namespace
 {
@@ -321,4 +321,4 @@ void scope(Canvas& c, Rect r, bool filter, double shape, double cutoff, double q
         last=y;
     }
 }
-} // namespace mini::panel
+} // namespace fonic::panel

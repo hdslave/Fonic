@@ -2,12 +2,12 @@ import sys,os,copy
 sys.path.insert(0,'tools')
 import numpy as np
 from pedalboard import load_plugin
-from ab_compare import MicrotonicVST2,parse_patch,map_params,render_mini,MINI_VST3
+from ab_compare import MicrotonicVST2,parse_patch,map_params,render_fonic,FONIC_VST3
 sr=44100
 p=map_params(parse_patch(r'C:\Program Files\Sonic Charge\Microtonic Drum Patches\By Category\Pitched Patches\SC Lead Simplesine.mtdrum'))
 dur=2.5
 with MicrotonicVST2() as o:o.set_patch(p);zo=o.render(seconds=dur,warmup=.1)
-zc=render_mini(p,dur,127,warmup=.1)
+zc=render_fonic(p,dur,127,warmup=.1)
 def mono(z):
  z=np.asarray(z);z=np.stack([z,z]) if z.ndim==1 else z
  return np.mean(z,0)

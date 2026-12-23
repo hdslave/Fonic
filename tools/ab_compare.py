@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline A/B renderer for original Microtonic.dll and Minitonic.vst3.
+"""Offline A/B renderer for original Microtonic.dll and Fonic.vst3.
 
 This is a measurement tool, not a product dependency. It renders one .mtdrum patch
 through both engines at 44.1 kHz and writes aligned WAVs plus objective metrics.
@@ -18,8 +18,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 from convert_presets import parse_patch, map_params
 
 ROOT = Path(__file__).resolve().parents[1]
-MICROTONIC_DLL = Path(os.environ.get("MINITONIC_REFERENCE_DLL", r"C:\VSTs\Sonic Charge\Microtonic.dll"))
-MINI_VST3 = ROOT / "Builds/VisualStudio2026/x64/Release/VST3/Minitonic.vst3/Contents/x86_64-win/Minitonic.vst3"
+MICROTONIC_DLL = Path(os.environ.get("FONIC_REFERENCE_DLL", r"C:\VSTs\Sonic Charge\Microtonic.dll"))
+FONIC_VST3 = ROOT / "Builds/VisualStudio2026/x64/Release/VST3/Fonic.vst3/Contents/x86_64-win/Fonic.vst3"
 
 VstIntPtr = ctypes.c_int64
 DISPATCH = ctypes.WINFUNCTYPE(VstIntPtr, ctypes.c_void_p, ctypes.c_int32, ctypes.c_int32, VstIntPtr, ctypes.c_void_p, ctypes.c_float)
@@ -135,7 +135,7 @@ class MicrotonicVST2:
             if opcode == 23:  # realtime process level
                 return 2
             if opcode in (32, 33) and ptr:
-                text = b"Devin" if opcode == 32 else b"Minitonic measurement"
+                text = b"Devin" if opcode == 32 else b"Fonic measurement"
                 ctypes.memmove(ptr, text, len(text) + 1)
                 return 1
             if opcode == 34:
@@ -269,10 +269,10 @@ class MicrotonicVST2:
         return result
 
 
-def render_mini(p, seconds, velocity, sample_rate=44100.0, warmup=0.1, plugin=None):
+def render_fonic(p, seconds, velocity, sample_rate=44100.0, warmup=0.1, plugin=None):
     from pedalboard import load_plugin
     if plugin is None:
-        plugin = load_plugin(str(MINI_VST3))
+        plugin = load_plugin(str(FONIC_VST3))
     choices = {
         "pitch_mod_shape": ["Decaying", "Sine", "Random"],
         "noise_env_shape": ["Exponential", "Linear", "Clap"],
@@ -347,7 +347,7 @@ def compare_patch(patch_path, seconds=2.0, velocity=127, outdir=None):
     with MicrotonicVST2() as original:
         original.set_patch(p)
         ref = original.render(note=36, velocity=velocity, seconds=duration)
-    clone = np.asarray(render_mini(p, duration, velocity), dtype=np.float32)
+    clone = np.asarray(render_fonic(p, duration, velocity), dtype=np.float32)
     if clone.ndim == 1:
         clone = np.stack([clone, clone])
 
@@ -361,7 +361,7 @@ def compare_patch(patch_path, seconds=2.0, velocity=127, outdir=None):
     name = Path(patch_path).stem
     if outdir:
         write_wav(Path(outdir) / f"{name}-original.wav", ref)
-        write_wav(Path(outdir) / f"{name}-minitonic.wav", clone)
+        write_wav(Path(outdir) / f"{name}-fonic.wav", clone)
 
     print(f"patch: {name}  duration={duration:.2f}s velocity={velocity}")
     print(f"peak dB: original {a['peak_db']:6.2f}  clone {b['peak_db']:6.2f}  delta {b['peak_db']-a['peak_db']:+6.2f}")

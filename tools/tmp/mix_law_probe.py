@@ -1,6 +1,6 @@
 import sys,copy
 sys.path.insert(0,'tools')
-from ab_compare import MicrotonicVST2,render_mini,parse_patch,map_params
+from ab_compare import MicrotonicVST2,render_fonic,parse_patch,map_params
 import numpy as np
 base=map_params(parse_patch(r'C:\Program Files\Sonic Charge\Microtonic Drum Patches\By Category\Bass Drum Patches\AC BD Back.mtdrum'))
 base.update({'oscWave':0,'oscFreq':100,'oscAttack':0,'oscDecay':10000,'pitchModAmt':0,'noiseFiltMode':2,'noiseFiltFreq':20,'noiseQ':.1,'noiseEnvShape':0,'noiseAttack':0,'noiseDecay':10000,'noiseStereo':0,'distort':0,'eqGain':0,'level':0,'velOsc':0,'velNoise':0,'velMod':0,'pan':0})
@@ -13,7 +13,7 @@ for typ in ['o','c']:
   if typ=='o':
    with MicrotonicVST2() as q:q.set_patch(p);z=q.render(seconds=.5);x=np.mean(z,0)[64:]
   else:
-   z=render_mini(p,.5,127);z=np.asarray(z,dtype=np.float32);z=np.stack([z,z]) if z.ndim==1 else z;x=np.mean(z,0)
+   z=render_fonic(p,.5,127);z=np.asarray(z,dtype=np.float32);z=np.stack([z,z]) if z.ndim==1 else z;x=np.mean(z,0)
   rr.append(np.mean(x*x))
  R[typ]=np.array(rr)
 print('raw power ratios clone/orig',[(m,round(R['c'][i]/R['o'][i],3)) for i,m in enumerate(ms)])

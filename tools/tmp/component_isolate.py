@@ -1,6 +1,6 @@
 import sys,copy
 sys.path.insert(0,'tools')
-from ab_compare import MicrotonicVST2,render_mini,parse_patch,map_params,analyze
+from ab_compare import MicrotonicVST2,render_fonic,parse_patch,map_params,analyze
 import numpy as np
 root=r'C:\Program Files/Sonic Charge/Microtonic Drum Patches/By Category'
 paths={
@@ -13,7 +13,7 @@ def ro(p,dur):
  with MicrotonicVST2() as o:
   o.set_patch(p);return o.render(seconds=dur)
 def comp(p,dur):
- a=np.asarray(render_mini(p,dur,127),dtype=np.float32)
+ a=np.asarray(render_fonic(p,dur,127),dtype=np.float32)
  return a if a.ndim>1 else np.stack([a,a])
 for name,path in paths.items():
  base=map_params(parse_patch(path));dur=1.0

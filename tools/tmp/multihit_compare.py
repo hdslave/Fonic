@@ -1,6 +1,6 @@
 import sys,ctypes
 sys.path.insert(0,'tools')
-from ab_compare import MicrotonicVST2,VstMidiEvent,VstEvents,parse_patch,map_params,MINI_VST3,analyze
+from ab_compare import MicrotonicVST2,VstMidiEvent,VstEvents,parse_patch,map_params,FONIC_VST3,analyze
 from pedalboard import load_plugin
 import numpy as np
 
@@ -43,7 +43,7 @@ def render_orig_multi(p,hits=8,gap=.45,tail=.2):
   return out,np.array(hit_positions)+64
 
 def render_clone_multi(p,hits=8,gap=.45,tail=.2):
- pl=load_plugin(str(MINI_VST3))
+ pl=load_plugin(str(FONIC_VST3))
  choices={"osc_waveform":["Sine","Triangle","Saw"],"pitch_mod_shape":["Decaying","Sine","Random"],"filter_mode":["LP","BP","HP"],"noise_env_shape":["Exponential","Linear","Clap"]}
  vals={"osc_waveform":int(p['oscWave']),"osc_freq":p['oscFreq'],"pitch_mod_shape":int(p['pitchModShape']),"pitch_mod_amount":p['pitchModAmt'],"pitch_mod_rate":p['pitchModRate'],"osc_attack":p['oscAttack'],"osc_decay":p['oscDecay'],"filter_mode":int(p['noiseFiltMode']),"filter_freq":p['noiseFiltFreq'],"filter_q":p['noiseQ'],"noise_env_shape":int(p['noiseEnvShape']),"noise_attack":p['noiseAttack'],"noise_decay":p['noiseDecay'],"noise_stereo":bool(round(p['noiseStereo'])),"mix":p['mix'],"eq_freq":p['eqFreq'],"eq_gain":p['eqGain'],"distort":p['distort'],"level":p['level'],"pan":p['pan'],"vel_osc":p['velOsc'],"vel_noise":p['velNoise'],"vel_mod":p['velMod']}
  for k,v in vals.items():setattr(pl,k,choices[k][v] if k in choices and k!='noise_stereo' else v)

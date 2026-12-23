@@ -4,11 +4,11 @@ import numpy as np
 from pedalboard import load_plugin
 from scipy.signal import welch
 from scipy.optimize import least_squares
-from ab_compare import MicrotonicVST2,parse_patch,map_params,render_mini,MINI_VST3
+from ab_compare import MicrotonicVST2,parse_patch,map_params,render_fonic,FONIC_VST3
 sr=44100
 base=map_params(parse_patch(r'C:\Program Files/Sonic Charge/Microtonic Drum Patches/By Category/Effect Patches/AC FX Raw.mtdrum'))
 base.update({'mix':1,'noiseStereo':0,'distort':0,'level':0,'velNoise':0,'eqGain':0,'pan':0,'noiseEnvShape':0,'noiseAttack':0,'noiseDecay':10000,'oscDecay':10,'pitchModAmt':0,'noiseFiltMode':1})
-plugin=load_plugin(str(MINI_VST3))
+plugin=load_plugin(str(FONIC_VST3))
 
 def rbj_bp_mag2(f,f0,q):
     w0=2*np.pi*f0/sr; alpha=np.sin(w0)/(2*q); cw=np.cos(w0); a0=1+alpha
@@ -24,7 +24,7 @@ def render_set(isorig,fr,q):
     for warm in warmups:
         if isorig:
             orig.set_patch(p);z=orig.render(seconds=5,warmup=warm)
-        else:z=render_mini(p,5,127,warmup=warm,plugin=plugin)
+        else:z=render_fonic(p,5,127,warmup=warm,plugin=plugin)
         z=np.asarray(z,dtype=np.float32)
         if z.ndim>1:z=np.mean(z,axis=0)
         outs.append(z[44100:])

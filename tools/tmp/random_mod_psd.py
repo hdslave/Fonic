@@ -4,7 +4,7 @@ with MicrotonicVST2() as o:
  for rate in [100,1000,5000,20000]:
   p=copy.deepcopy(base);p['pitchModRate']=rate
   o.set_patch(p);ref=o.render(seconds=.6)
-  cl=render_mini(p,.6,127);cl=np.asarray(cl,dtype=np.float32);cl=np.stack([cl,cl]) if cl.ndim==1 else cl
+  cl=render_fonic(p,.6,127);cl=np.asarray(cl,dtype=np.float32);cl=np.stack([cl,cl]) if cl.ndim==1 else cl
   for tag,x in [('orig',ref),('clon',cl)]:
    f=instfreq(x)[441:-441];semi=12*np.log2(np.maximum(f,1)/500.0);semi-=np.mean(semi)
    ff,P=welch(semi,44100,nperseg=16384)

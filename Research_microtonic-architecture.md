@@ -1,7 +1,7 @@
 # Research: Microtonic Architecture and Design Discussions
 - **Author:** Devin
 - **Date:** 2026-12-07
-- **Audience:** Minitonic implementation
+- **Audience:** Fonic implementation
 - **Goal:** Find where people discuss how Sonic Charge Microtonic was made, what its architecture is, and which small design choices create its distinctive sound.
 - **Confidence:** High for the user-visible architecture (official manual + developer posts); Medium for exact DSP internals (closed source; reverse-engineered implementations disagree in details).
 
@@ -10,7 +10,7 @@
 2. What is the sound-engine architecture?
 3. What is known about the implementation/software architecture?
 4. What are the "special" elements hidden inside its apparently simple design?
-5. What should Minitonic copy or avoid copying?
+5. What should Fonic copy or avoid copying?
 
 ## Source Log
 | Type | Reference | Date | Notes |
@@ -79,7 +79,7 @@ The noise path is not just white noise plus a filter:
 - Noise has separate amp envelopes: exponential, linear/gated, and modulated/clap.
 - Noise is free-running across note-ons, while oscillator phase resets. That combination gives consistent attack plus organic variation.
 
-For Minitonic, this is probably the most under-appreciated part of the design.
+For Fonic, this is probably the most under-appreciated part of the design.
 
 ### 5. Distortion/EQ ordering matters
 The correct order is:
@@ -88,7 +88,7 @@ The correct order is:
 mix -> distortion -> EQ
 ```
 
-The manual says equalization is applied after distortion; Magnus confirms the distortion is post-mix and pre-EQ. Minitonic currently does the opposite in `Source/DrumVoice.h` (`applyEq` before `tanh` distortion), despite its comment claiming to follow Microtonic. That will change how harmonics are emphasized: Microtonic shapes the distorted spectrum with EQ; Minitonic currently distorts an already-EQ'd spectrum.
+The manual says equalization is applied after distortion; Magnus confirms the distortion is post-mix and pre-EQ. Fonic currently does the opposite in `Source/DrumVoice.h` (`applyEq` before `tanh` distortion), despite its comment claiming to follow Microtonic. That will change how harmonics are emphasized: Microtonic shapes the distorted spectrum with EQ; Fonic currently distorts an already-EQ'd spectrum.
 
 Other EQ details:
 
@@ -147,7 +147,7 @@ For PO-32, Magnus says he spent months counting CPU cycles and optimizing recrea
 
 Notably, PO-32 punch-in effects are mostly **weird parameter manipulations of the same synth engine**, not a conventional effects chain. That reinforces the central design lesson: a flexible core voice plus aggressive parameter control can replace a larger feature set.
 
-## What Minitonic Should Copy
+## What Fonic Should Copy
 1. Keep one universal voice architecture for every drum channel.
 2. Correct the chain to `mix -> distortion -> EQ` if exact Microtonic behavior is desired.
 3. Invest most design effort in pitch modulation: decay sweep, audio-rate sine/FM-ish modulation, and filtered random pitch modulation.
@@ -166,13 +166,13 @@ Notably, PO-32 punch-in effects are mostly **weird parameter manipulations of th
 - Do not add samples, extra oscillators, filter envelopes, or broad modulation routing if the goal is the Microtonic design philosophy. The power comes from constraint.
 
 ## Open Questions / Next Steps
-1. Decide whether Minitonic should be a faithful behavioral clone or merely Microtonic-inspired.
+1. Decide whether Fonic should be a faithful behavioral clone or merely Microtonic-inspired.
 2. If faithful: fix distortion/EQ order and tune parameter mappings against `.mtdrum` presets.
 3. If inspired: keep the simpler implementation but still copy the high-value behaviors: random pitch mod, persistent noise/filter state, high-Q noise, stereo noise, correct FX order.
-4. Build a small preset-comparison harness: render the same parameter set in Minitonic and compare kick/snare/hat/clap behavior by ear and spectrogram.
+4. Build a small preset-comparison harness: render the same parameter set in Fonic and compare kick/snare/hat/clap behavior by ear and spectrogram.
 
 ## Implementation Comparison After the Faithfulness Pass
-Minitonic now follows the documented voice order `oscillator/noise -> mix -> distortion -> EQ -> level/pan` and implements these high-value behaviors:
+Fonic now follows the documented voice order `oscillator/noise -> mix -> distortion -> EQ -> level/pan` and implements these high-value behaviors:
 
 - exponential oscillator attack/decay envelopes with a 0.001 (-60 dB) floor;
 - sample-accurate note-on splitting in the host processor;
@@ -184,14 +184,14 @@ Minitonic now follows the documented voice order `oscillator/noise -> mix -> dis
 - oscillator-only 8x oversampling with boxcar decimation, pitch-calibrated PolyBLEP/PolyBLAMP widths, fundamental-level normalization, and a Nyquist fade for extreme pitch sweeps;
 - noise amplitude compensation proportional to `sqrt(sampleRate / 44100)`, keeping filtered noise power nearly constant across sample rates (measured RMS ratios: 48k/44.1k = 1.005, 96k/44.1k = 1.043 in the current harness).
 
-The 430 factory `.mtdrum` patches were converted with physical-unit values preserved. Automated validation found all converted values inside Minitonic's parameter ranges. Mode distribution in the converted set: 210 decay, 161 sine, 59 random pitch-mod patches; 276 exponential, 80 linear, 74 clap noise envelopes; 149 stereo-noise patches.
+The 430 factory `.mtdrum` patches were converted with physical-unit values preserved. Automated validation found all converted values inside Fonic's parameter ranges. Mode distribution in the converted set: 210 decay, 161 sine, 59 random pitch-mod patches; 276 exponential, 80 linear, 74 clap noise envelopes; 149 stereo-noise patches.
 
 ## Remaining Sonic Gaps
 1. **Exact proprietary distortion and oscillator implementation are still unknown.** The distortion polynomial and parameter curves come from the MIT-licensed libpo reconstruction, not Sonic Charge source code.
 2. **Exact oversampling/decimation filter is inferred, not known.** The measured sine response matches an 8x boxcar-decimated oscillator closely, but extreme audio-rate pitch modulation may still differ from Sonic Charge's proprietary implementation.
 3. **Clap envelope timing is an ear-matched approximation.** The official manual confirms retriggered bursts, but not the exact burst-rate equation; the implementation uses the SuperCollider fit because libpo instead documents a damped-cosine model.
-4. **Filter topology is approximate.** Microtonic 3.x uses a modified state-variable filter designed to replicate the original response; Minitonic now uses a TPT state-variable filter, which also enables continuous LP-BP-HP morphing. Static responses match the previous RBJ shapes at the exact positions, but the original's measured zeros-at-resonance behavior is still not reproduced.
+4. **Filter topology is approximate.** Microtonic 3.x uses a modified state-variable filter designed to replicate the original response; Fonic now uses a TPT state-variable filter, which also enables continuous LP-BP-HP morphing. Static responses match the previous RBJ shapes at the exact positions, but the original's measured zeros-at-resonance behavior is still not reproduced.
 5. **Mode-dependent control ranges are not dynamic.** Pitch-mod rate/amount retain the correct sound values, but the host knob cannot change its physical range/curve when switching between Decay/Sine/Random the way Microtonic does.
 6. **Level bottoms at -60 dB rather than -infinity.** Below that the voice is effectively silent, but the control law is truncated.
-7. **Minitonic remains one pitched drum voice, not eight drum channels plus the Microtonic pattern engine.** MIDI note 60 is original pitch and other notes transpose, matching Microtonic's optional pitched-MIDI behavior rather than its standard C1-G1 channel-trigger layout.
-8. **No real A/B audio comparison yet.** Numerical/self-tests pass, but faithful tuning ultimately requires rendering the same patches in Microtonic and Minitonic and comparing attack transients, spectra, decays, clap spacing, and high-Q noise behavior by ear.
+7. **Fonic remains one pitched drum voice, not eight drum channels plus the Microtonic pattern engine.** MIDI note 60 is original pitch and other notes transpose, matching Microtonic's optional pitched-MIDI behavior rather than its standard C1-G1 channel-trigger layout.
+8. **No real A/B audio comparison yet.** Numerical/self-tests pass, but faithful tuning ultimately requires rendering the same patches in Microtonic and Fonic and comparing attack transients, spectra, decays, clap spacing, and high-Q noise behavior by ear.

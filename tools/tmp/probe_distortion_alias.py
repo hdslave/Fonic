@@ -2,11 +2,11 @@ import sys,copy
 sys.path.insert(0,'tools')
 import numpy as np
 from pedalboard import load_plugin
-from ab_compare import MicrotonicVST2,parse_patch,map_params,render_mini,MINI_VST3
+from ab_compare import MicrotonicVST2,parse_patch,map_params,render_fonic,FONIC_VST3
 sr=44100
 base=map_params(parse_patch(r'C:\Program Files/Sonic Charge/Microtonic Drum Patches/By Category/Effect Patches/AC FX Raw.mtdrum'))
 base.update({'oscWave':0,'oscFreq':8000,'oscAttack':0,'oscDecay':2000,'pitchModAmt':0,'mix':0,'noiseStereo':0,'noiseDecay':10,'eqGain':0,'level':0,'pan':0,'velOsc':0,'velNoise':0})
-plugin=load_plugin(str(MINI_VST3))
+plugin=load_plugin(str(FONIC_VST3))
 
 def peaks(x,n=12):
  x=np.asarray(x);x=x[int(.05*sr):int(.5*sr)]
@@ -23,6 +23,6 @@ with MicrotonicVST2() as orig:
   for amt in [0,.2,.5,1.0]:
    p=copy.deepcopy(base);p.update({'oscFreq':fr,'distort':amt})
    orig.set_patch(p);zo=orig.render(seconds=.7,warmup=.1)
-   zc=render_mini(p,.7,127,warmup=.1,plugin=plugin)
+   zc=render_fonic(p,.7,127,warmup=.1,plugin=plugin)
    a=peaks(np.mean(np.asarray(zo),axis=0)[63:]);b=peaks(np.mean(np.asarray(zc),axis=0))
    print(fr,amt,'O',a,'C',b)

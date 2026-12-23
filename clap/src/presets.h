@@ -5,10 +5,10 @@
 
 #include <cstdint>
 
-namespace mini
+namespace fonic
 {
 // A bundled preset: load key (stable once released), display name, category as a preset-discovery feature,
-// one stored value per parameter in the enum order of minitonic.cpp.
+// one stored value per parameter in the enum order of fonic.cpp.
 struct Preset
 {
     const char* key;
@@ -19,4 +19,4 @@ struct Preset
 extern const Preset kPresets[];
 extern const uint32_t kPresetCount;
 extern const clap_preset_discovery_factory_t kPresetDiscoveryFactory;
-} // namespace mini
+} // namespace fonic

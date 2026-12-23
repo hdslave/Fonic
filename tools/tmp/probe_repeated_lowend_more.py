@@ -2,7 +2,7 @@ import sys,copy,ctypes
 sys.path.insert(0,'tools')
 import numpy as np
 from pedalboard import load_plugin
-from ab_compare import MicrotonicVST2,parse_patch,map_params,render_mini,MINI_VST3,VstMidiEvent,VstEvents,EventPtrs,clamp
+from ab_compare import MicrotonicVST2,parse_patch,map_params,render_fonic,FONIC_VST3,VstMidiEvent,VstEvents,EventPtrs,clamp
 sr=44100
 
 def mono(z):
@@ -38,8 +38,8 @@ def render_original_multi(p,hit_times,seconds,warmup=.1):
   return np.mean(out,0)[63:]
 
 def render_clone_multi(p,hit_times,seconds,warmup=.1,plugin=None):
- # easiest correct route: pedalboard accepts all note-ons directly; duplicate parameter setup from render_mini
- if plugin is None:plugin=load_plugin(str(MINI_VST3))
+ # easiest correct route: pedalboard accepts all note-ons directly; duplicate parameter setup from render_fonic
+ if plugin is None:plugin=load_plugin(str(FONIC_VST3))
  choices={"osc_waveform":["Sine","Triangle","Saw"],"pitch_mod_shape":["Decaying","Sine","Random"],"filter_mode":["LP","BP","HP"],"noise_env_shape":["Exponential","Linear","Clap"],"noise_stereo":["Off","On"]}
  values={"osc_waveform":int(p["oscWave"]),"osc_freq":p["oscFreq"],"pitch_mod_shape":int(p["pitchModShape"]),"pitch_mod_amount":p["pitchModAmt"],"pitch_mod_rate":p["pitchModRate"],"osc_attack":p["oscAttack"],"osc_decay":p["oscDecay"],"filter_mode":int(p["noiseFiltMode"]),"filter_freq":p["noiseFiltFreq"],"filter_q":p["noiseQ"],"noise_env_shape":int(p["noiseEnvShape"]),"noise_attack":p["noiseAttack"],"noise_decay":p["noiseDecay"],"noise_stereo":int(round(p["noiseStereo"])),"mix":p["mix"],"eq_freq":p["eqFreq"],"eq_gain":p["eqGain"],"distort":p["distort"],"level":p["level"],"pan":p["pan"],"vel_osc":p["velOsc"],"vel_noise":p["velNoise"],"vel_mod":p["velMod"]}
  for k,vv in values.items():setattr(plugin,k,bool(vv) if k=="noise_stereo" else (choices[k][vv] if k in choices else vv))

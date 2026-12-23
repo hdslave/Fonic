@@ -1,6 +1,6 @@
 import sys,copy
 sys.path.insert(0,'tools')
-from ab_compare import MicrotonicVST2,render_mini,parse_patch,map_params
+from ab_compare import MicrotonicVST2,render_fonic,parse_patch,map_params
 import numpy as np
 from scipy.signal import welch
 from scipy.optimize import least_squares
@@ -12,7 +12,7 @@ def patch(mode,freq,q):
 def render_orig(p):
  with MicrotonicVST2() as o:
   o.set_patch(p);return np.mean(o.render(seconds=4),axis=0)
-def render_clone(p):return np.mean(np.asarray(render_mini(p,4,127),dtype=np.float32),axis=0)
+def render_clone(p):return np.mean(np.asarray(render_fonic(p,4,127),dtype=np.float32),axis=0)
 def spectrum(x,sr=44100):
  f,P=welch(x[2048:],sr,nperseg=8192,noverlap=4096)
  return f,P

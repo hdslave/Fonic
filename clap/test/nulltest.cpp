@@ -45,7 +45,7 @@ int main() {
     std::vector<float> buf(64, 0.0f);
     float* ch2[2] = {buf.data(), buf.data()};
 
-    // null process struct -> ERROR (old: deref crash in Glue/Mini)
+    // null process struct -> ERROR (old: deref crash in Glue/Fonic)
     CHECK(p->process(p, nullptr) == CLAP_PROCESS_ERROR, "null process -> ERROR");
 
     // null audio_outputs array -> ERROR

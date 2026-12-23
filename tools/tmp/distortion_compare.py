@@ -3,16 +3,16 @@ import sys,copy
 sys.path.insert(0,'tools')
 import numpy as np
 from pedalboard import load_plugin
-from ab_compare import MicrotonicVST2,parse_patch,map_params,render_mini,MINI_VST3
+from ab_compare import MicrotonicVST2,parse_patch,map_params,render_fonic,FONIC_VST3
 base=map_params(parse_patch(r'C:\Program Files/Sonic Charge/Microtonic Drum Patches/By Category/Bass Drum Patches/AC BD Raw.mtdrum'))
 base.update({'oscWave':0,'oscFreq':100,'oscAttack':0,'oscDecay':10000,'pitchModAmt':0,'pitchModShape':0,
  'noiseEnvShape':0,'noiseAttack':0,'noiseDecay':10,'mix':0,'eqGain':0,'level':0,'pan':0,'velOsc':2,'velNoise':0,'velMod':0})
-plugin=load_plugin(str(MINI_VST3))
+plugin=load_plugin(str(FONIC_VST3))
 def render(p,vel,orig):
  if orig:
   with MicrotonicVST2() as o:o.set_patch(p);z=o.render(note=36,velocity=vel,seconds=.12,warmup=.1)
   return np.mean(z,0)[63:]
- z=render_mini(p,.12,vel,warmup=.1,plugin=plugin);z=np.asarray(z,dtype=np.float32);z=np.stack([z,z]) if z.ndim==1 else z
+ z=render_fonic(p,.12,vel,warmup=.1,plugin=plugin);z=np.asarray(z,dtype=np.float32);z=np.stack([z,z]) if z.ndim==1 else z
  return np.mean(z,0)
 def curve(amt,orig):
  xs=[];ys=[]

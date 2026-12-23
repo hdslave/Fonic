@@ -2,7 +2,7 @@
 #pragma once
 #include "canvas.h"
 
-namespace mini::panel
+namespace fonic::panel
 {
 using tpl::Canvas;
 using tpl::Rect;

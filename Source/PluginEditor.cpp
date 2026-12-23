@@ -1,27 +1,27 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
-const juce::Colour MinitonicLookAndFeel::panelTop    { 0xffcbcbc8 };
-const juce::Colour MinitonicLookAndFeel::panelBottom { 0xffb3b3b0 };
-const juce::Colour MinitonicLookAndFeel::shade       { 0xff7c7c78 };
-const juce::Colour MinitonicLookAndFeel::capsuleHi   { 0xfffafaf8 };
-const juce::Colour MinitonicLookAndFeel::capsuleLo   { 0xffc4c4c0 };
-const juce::Colour MinitonicLookAndFeel::blue        { 0xff3f6fd0 };
-const juce::Colour MinitonicLookAndFeel::blueLight   { 0xffd2e2ff };
-const juce::Colour MinitonicLookAndFeel::text        { 0xff3a3a36 };
+const juce::Colour FonicLookAndFeel::panelTop    { 0xffcbcbc8 };
+const juce::Colour FonicLookAndFeel::panelBottom { 0xffb3b3b0 };
+const juce::Colour FonicLookAndFeel::shade       { 0xff7c7c78 };
+const juce::Colour FonicLookAndFeel::capsuleHi   { 0xfffafaf8 };
+const juce::Colour FonicLookAndFeel::capsuleLo   { 0xffc4c4c0 };
+const juce::Colour FonicLookAndFeel::blue        { 0xff3f6fd0 };
+const juce::Colour FonicLookAndFeel::blueLight   { 0xffd2e2ff };
+const juce::Colour FonicLookAndFeel::text        { 0xff3a3a36 };
 
 //==============================================================================
-MinitonicLookAndFeel::MinitonicLookAndFeel()
+FonicLookAndFeel::FonicLookAndFeel()
 {
     setColour (juce::Label::textColourId, text);
 }
 
-juce::Font MinitonicLookAndFeel::makeFont (float size, bool bold)
+juce::Font FonicLookAndFeel::makeFont (float size, bool bold)
 {
     return juce::Font (juce::FontOptions ("Segoe UI", size, bold ? juce::Font::bold : juce::Font::plain));
 }
 
-void MinitonicLookAndFeel::embossText (juce::Graphics& g, const juce::String& s, juce::Rectangle<int> r,
+void FonicLookAndFeel::embossText (juce::Graphics& g, const juce::String& s, juce::Rectangle<int> r,
                                         juce::Justification j, float size, bool bold)
 {
     g.setFont (makeFont (size, bold));
@@ -31,14 +31,14 @@ void MinitonicLookAndFeel::embossText (juce::Graphics& g, const juce::String& s,
     g.drawText (s, r, j, false);
 }
 
-void MinitonicLookAndFeel::rotatedText (juce::Graphics& g, const juce::String& s, int cx, int cy, float size)
+void FonicLookAndFeel::rotatedText (juce::Graphics& g, const juce::String& s, int cx, int cy, float size)
 {
     juce::Graphics::ScopedSaveState state (g);
     g.addTransform (juce::AffineTransform::rotation (-juce::MathConstants<float>::halfPi, (float) cx, (float) cy));
     embossText (g, s, { cx - 50, cy - 8, 100, 16 }, juce::Justification::centred, size);
 }
 
-void MinitonicLookAndFeel::groove (juce::Graphics& g, juce::Rectangle<float> r, float corner)
+void FonicLookAndFeel::groove (juce::Graphics& g, juce::Rectangle<float> r, float corner)
 {
     g.setColour (juce::Colours::white.withAlpha (0.6f));
     g.fillRoundedRectangle (r.translated (0.0f, 1.3f), corner);
@@ -51,7 +51,7 @@ void MinitonicLookAndFeel::groove (juce::Graphics& g, juce::Rectangle<float> r, 
     g.drawRoundedRectangle (r.reduced (1.5f), corner - 1.0f, 1.4f);
 }
 
-void MinitonicLookAndFeel::recess (juce::Graphics& g, juce::Rectangle<float> r, float corner)
+void FonicLookAndFeel::recess (juce::Graphics& g, juce::Rectangle<float> r, float corner)
 {
     g.setColour (juce::Colours::white.withAlpha (0.55f));
     g.fillRoundedRectangle (r.translated (0.0f, 1.3f), corner);
@@ -62,7 +62,7 @@ void MinitonicLookAndFeel::recess (juce::Graphics& g, juce::Rectangle<float> r, 
     g.drawRoundedRectangle (r, corner, 1.0f);
 }
 
-void MinitonicLookAndFeel::roundButton (juce::Graphics& g, juce::Rectangle<float> r, bool lit)
+void FonicLookAndFeel::roundButton (juce::Graphics& g, juce::Rectangle<float> r, bool lit)
 {
     juce::Path p;
     p.addEllipse (r);
@@ -81,7 +81,7 @@ void MinitonicLookAndFeel::roundButton (juce::Graphics& g, juce::Rectangle<float
     g.drawEllipse (r, 1.2f);
 }
 
-void MinitonicLookAndFeel::squareButton (juce::Graphics& g, juce::Rectangle<float> r, bool lit)
+void FonicLookAndFeel::squareButton (juce::Graphics& g, juce::Rectangle<float> r, bool lit)
 {
     juce::Path p;
     p.addRoundedRectangle (r, 7.0f);
@@ -100,7 +100,7 @@ void MinitonicLookAndFeel::squareButton (juce::Graphics& g, juce::Rectangle<floa
     g.drawRoundedRectangle (r, 7.0f, 1.2f);
 }
 
-void MinitonicLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height,
+void FonicLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height,
                                               float, float, float, juce::Slider& slider)
 {
     // sliderPos is recomputed from the slider so the arc ends stay exact
@@ -162,12 +162,12 @@ void MinitonicLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, in
     g.fillEllipse (c.x - 2.5f, c.y - 3.5f, 4.0f, 3.5f);
 }
 
-int MinitonicLookAndFeel::getSliderThumbRadius (juce::Slider& s)
+int FonicLookAndFeel::getSliderThumbRadius (juce::Slider& s)
 {
     return s.isHorizontal() ? 20 : 16;
 }
 
-void MinitonicLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int width, int height,
+void FonicLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int width, int height,
                                               float sliderPos, float, float,
                                               juce::Slider::SliderStyle style, juce::Slider&)
 {
@@ -344,9 +344,9 @@ void ShapeSelector::paint (juce::Graphics& g)
     {
         const auto c = cell (i);
         const bool active = (selected == i);
-        MinitonicLookAndFeel::roundButton (g, c.reduced (2.0f), active);
+        FonicLookAndFeel::roundButton (g, c.reduced (2.0f), active);
         drawIcon (g, iconType, i, c.reduced (c.getWidth() * 0.27f),
-                  active ? MinitonicLookAndFeel::blue : MinitonicLookAndFeel::text);
+                  active ? FonicLookAndFeel::blue : FonicLookAndFeel::text);
     }
 }
 
@@ -364,7 +364,7 @@ void ShapeSelector::mouseDown (const juce::MouseEvent& e)
 class DegreeMenuItem : public juce::PopupMenu::CustomComponent
 {
 public:
-    DegreeMenuItem (MinitonicAudioProcessor& p, bool noise)
+    DegreeMenuItem (FonicAudioProcessor& p, bool noise)
         : juce::PopupMenu::CustomComponent (false), processor (p), isNoise (noise)
     {
         static const char* degreeNames[7] = { "I", "II", "III", "IV", "V", "VI", "VII" };
@@ -411,13 +411,13 @@ public:
     }
 
 private:
-    MinitonicAudioProcessor& processor;
+    FonicAudioProcessor& processor;
     bool isNoise;
     juce::OwnedArray<juce::ToggleButton> buttons;
 };
 
 //==============================================================================
-PitchSnapControl::PitchSnapControl (MinitonicAudioProcessor& p, bool noise)
+PitchSnapControl::PitchSnapControl (FonicAudioProcessor& p, bool noise)
     : processor (p), isNoise (noise)
 {
 }
@@ -434,7 +434,7 @@ juce::Rectangle<float> PitchSnapControl::arrowArea() const
 
 void PitchSnapControl::paint (juce::Graphics& g)
 {
-    using LF = MinitonicLookAndFeel;
+    using LF = FonicLookAndFeel;
     const bool enabled = isNoise ? processor.pitchSnap.noiseEnabled.load()
                                  : processor.pitchSnap.oscEnabled.load();
     const auto noteButton = noteArea().reduced (2.0f);
@@ -494,7 +494,7 @@ void PitchSnapControl::mouseDown (const juce::MouseEvent& e)
 }
 
 //==============================================================================
-MinitonicAudioProcessorEditor::MinitonicAudioProcessorEditor (MinitonicAudioProcessor& p)
+FonicAudioProcessorEditor::FonicAudioProcessorEditor (FonicAudioProcessor& p)
     : AudioProcessorEditor (&p), audioProcessor (p)
 {
     setLookAndFeel (&lookAndFeel);
@@ -570,12 +570,12 @@ MinitonicAudioProcessorEditor::MinitonicAudioProcessorEditor (MinitonicAudioProc
     setSize (1024, 377);
 }
 
-MinitonicAudioProcessorEditor::~MinitonicAudioProcessorEditor()
+FonicAudioProcessorEditor::~FonicAudioProcessorEditor()
 {
     setLookAndFeel (nullptr);
 }
 
-void MinitonicAudioProcessorEditor::addControl (const juce::String& paramID, juce::Slider::SliderStyle style)
+void FonicAudioProcessorEditor::addControl (const juce::String& paramID, juce::Slider::SliderStyle style)
 {
     auto* c = controls.add (new Control());
     c->paramID = paramID;
@@ -589,7 +589,7 @@ void MinitonicAudioProcessorEditor::addControl (const juce::String& paramID, juc
                         audioProcessor.apvts, paramID, c->slider);
 }
 
-void MinitonicAudioProcessorEditor::addShapes (const juce::String& paramID, ShapeSelector::IconType type,
+void FonicAudioProcessorEditor::addShapes (const juce::String& paramID, ShapeSelector::IconType type,
                                                 int numIcons, bool vertical)
 {
     auto* param = audioProcessor.apvts.getParameter (paramID);
@@ -597,7 +597,7 @@ void MinitonicAudioProcessorEditor::addShapes (const juce::String& paramID, Shap
     addAndMakeVisible (shapeSelectors.add (new ShapeSelector (*param, type, numIcons, vertical)));
 }
 
-MinitonicAudioProcessorEditor::Control* MinitonicAudioProcessorEditor::findControl (const juce::String& paramID)
+FonicAudioProcessorEditor::Control* FonicAudioProcessorEditor::findControl (const juce::String& paramID)
 {
     for (auto* c : controls)
         if (c->paramID == paramID)
@@ -607,9 +607,9 @@ MinitonicAudioProcessorEditor::Control* MinitonicAudioProcessorEditor::findContr
 }
 
 //==============================================================================
-void MinitonicAudioProcessorEditor::paint (juce::Graphics& g)
+void FonicAudioProcessorEditor::paint (juce::Graphics& g)
 {
-    using LF = MinitonicLookAndFeel;
+    using LF = FonicLookAndFeel;
     const int H = getHeight();
 
     g.setGradientFill (juce::ColourGradient (LF::panelTop, 0.0f, 0.0f, LF::panelBottom, 0.0f, (float) H, false));
@@ -693,7 +693,7 @@ void MinitonicAudioProcessorEditor::paint (juce::Graphics& g)
         LF::embossText (g, velNames[i], { 931, 118 + i * 110, 80, 16 }, juce::Justification::centred, 13.0f);
 }
 
-void MinitonicAudioProcessorEditor::resized()
+void FonicAudioProcessorEditor::resized()
 {
     auto place = [this] (const char* id, int x, int y, int w, int h) { findControl (id)->slider.setBounds (x, y, w, h); };
 

@@ -536,8 +536,8 @@ int main()
     }
 
     {   // snap maths, same cases as the JUCE plug-in's self-test
-        using mini::snapFrequency;
-        using mini::snapTime;
+        using fonic::snapFrequency;
+        using fonic::snapTime;
         auto near = [](double x, double y, double t) { return std::fabs(x - y) <= t; };
         CHECK(near(snapFrequency(445.0, 0, 0, 127), 440.0, 0.5), "445 Hz snaps to A4 in C major");
         CHECK(near(snapFrequency(450.0, 0, 0, 1), 523.25, 1.0), "degree I only: 450 Hz snaps to C5");

@@ -1,6 +1,6 @@
 import sys,copy,pickle
 sys.path.insert(0,'tools')
-from ab_compare import MicrotonicVST2,render_mini,parse_patch,map_params
+from ab_compare import MicrotonicVST2,render_fonic,parse_patch,map_params
 import numpy as np
 from scipy.signal import welch
 base=map_params(parse_patch(r'C:\Program Files/Sonic Charge/Microtonic Drum Patches/By Category/Bass Drum Patches/AC BD Back.mtdrum'))
@@ -11,7 +11,7 @@ def spec(x):
 def ro(p,w):
  with MicrotonicVST2() as o:
   o.set_patch(p);return spec(np.mean(o.render(seconds=2,warmup=w),axis=0))
-def rc(p,w):return spec(np.mean(np.asarray(render_mini(p,2,127,warmup=w),dtype=np.float32),axis=0))
+def rc(p,w):return spec(np.mean(np.asarray(render_fonic(p,2,127,warmup=w),dtype=np.float32),axis=0))
 settings=[(0,19000,.1),(0,19000,.707),(0,8000,.707),(0,2000,.707),(0,447,.707),(0,2000,5),(1,19000,.1),(1,2000,.707),(1,447,.707),(1,2000,5),(2,19000,.1),(2,2000,.707),(2,447,.707),(2,2000,5)]
 out={}
 for s in settings:

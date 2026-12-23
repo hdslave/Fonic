@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //
 // The .clap file's one exported symbol, clap_entry (SPEC 1, Format and binary): hands out the plug-in factory.
-#include "minitonic.h"
+#include "fonic.h"
 #include "presets.h"
 
 #include <cstring>
@@ -12,15 +12,15 @@ uint32_t pluginCount(const clap_plugin_factory_t*) { return 1; }
 
 const clap_plugin_descriptor_t* pluginDescriptor(const clap_plugin_factory_t*, uint32_t index)
 {
-    return index == 0 ? &mini::kDescriptor : nullptr;
+    return index == 0 ? &fonic::kDescriptor : nullptr;
 }
 
 // Instances keep all their state in their own object: hosts may make many, keep some never activated, destroy any.
 const clap_plugin_t* createPlugin(const clap_plugin_factory_t*, const clap_host_t* host, const char* id)
 {
-    if (! host || ! id || ! clap_version_is_compatible(host->clap_version) || std::strcmp(id, mini::kDescriptor.id))
+    if (! host || ! id || ! clap_version_is_compatible(host->clap_version) || std::strcmp(id, fonic::kDescriptor.id))
         return nullptr;
-    return mini::create(host);
+    return fonic::create(host);
 }
 
 const clap_plugin_factory_t kPluginFactory = {pluginCount, pluginDescriptor, createPlugin};
@@ -32,9 +32,9 @@ const void* entryFactory(const char* id)
 {
     if (! std::strcmp(id, CLAP_PLUGIN_FACTORY_ID))
         return &kPluginFactory;
-#ifndef MINI_DIAG_NO_PRESETS
+#ifndef FONIC_DIAG_NO_PRESETS
     if (! std::strcmp(id, CLAP_PRESET_DISCOVERY_FACTORY_ID) || ! std::strcmp(id, CLAP_PRESET_DISCOVERY_FACTORY_ID_COMPAT))
-        return &mini::kPresetDiscoveryFactory;
+        return &fonic::kPresetDiscoveryFactory;
 #endif
     return nullptr;
 }

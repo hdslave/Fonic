@@ -3,14 +3,14 @@ sys.path.insert(0,'tools')
 import numpy as np
 from scipy.signal import welch
 from pedalboard import load_plugin
-from ab_compare import MicrotonicVST2,render_mini,parse_patch,map_params,MINI_VST3
+from ab_compare import MicrotonicVST2,render_fonic,parse_patch,map_params,FONIC_VST3
 base=map_params(parse_patch(r'C:\Program Files/Sonic Charge/Microtonic Drum Patches/By Category/Effect Patches/AC FX Raw.mtdrum'))
 base.update({'mix':1,'noiseStereo':0,'distort':0,'level':0,'velNoise':0,'eqGain':0,'pan':0,'noiseEnvShape':0,'noiseAttack':0,'noiseDecay':10000,'oscDecay':10,'pitchModAmt':0})
 def render(p,orig,plugin,secs=4):
  if orig:
   with MicrotonicVST2() as o:o.set_patch(p);z=o.render(seconds=secs,warmup=.2)
   return np.mean(z,0)
- x=render_mini(p,secs,127,warmup=.2,plugin=plugin);x=np.asarray(x,dtype=np.float32);x=np.stack([x,x]) if x.ndim==1 else x
+ x=render_fonic(p,secs,127,warmup=.2,plugin=plugin);x=np.asarray(x,dtype=np.float32);x=np.stack([x,x]) if x.ndim==1 else x
  return np.mean(x,0)
 def bw(x,fr):
  x=x[int(1*44100):]
@@ -27,7 +27,7 @@ def bw(x,fr):
   return f[j]
  flo=interp(lo,pk/2,1);fhi=interp(hi,pk/2,0)
  return pf,fhi-flo,pk
-plugin=load_plugin(str(MINI_VST3))
+plugin=load_plugin(str(FONIC_VST3))
 print('mode fr q | orig pf bw qeff | clone pf bw qeff | bwratio')
 for mode in [1,0,2]:
  for fr,q in [(1000,20),(1000,200),(1000,2000),(3000,20),(3000,200),(3000,2000),(10000,2000)]:

@@ -4,10 +4,10 @@
 #include "PluginProcessor.h"
 
 //==============================================================================
-class MinitonicLookAndFeel : public juce::LookAndFeel_V4
+class FonicLookAndFeel : public juce::LookAndFeel_V4
 {
 public:
-    MinitonicLookAndFeel();
+    FonicLookAndFeel();
 
     void drawRotarySlider (juce::Graphics&, int x, int y, int width, int height,
                            float sliderPos, float startAngle, float endAngle,
@@ -87,7 +87,7 @@ public:
         const float w2 = juce::jmax (0.0f, morph - 1.0f);
         const float w1 = 1.0f - w0 - w2;
 
-        g.setColour (MinitonicLookAndFeel::text.withAlpha (0.85f));
+        g.setColour (FonicLookAndFeel::text.withAlpha (0.85f));
         juce::Path path;
         constexpr int n = 28;
         for (int i = 0; i <= n; ++i)
@@ -134,10 +134,10 @@ public:
     void paint (juce::Graphics& g) override
     {
         auto r = getLocalBounds().toFloat().reduced (1.5f);
-        MinitonicLookAndFeel::roundButton (g, r, on);
+        FonicLookAndFeel::roundButton (g, r, on);
         const float w = r.getWidth() * 0.30f;
         const float cy = r.getCentreY();
-        g.setColour (on ? MinitonicLookAndFeel::blue : MinitonicLookAndFeel::text);
+        g.setColour (on ? FonicLookAndFeel::blue : FonicLookAndFeel::text);
         if (on)
         {
             g.fillEllipse (r.getCentreX() - w - 1.5f, cy - w * 0.5f, w, w);
@@ -164,17 +164,17 @@ private:
 class TimeSnapToggle : public juce::Component
 {
 public:
-    TimeSnapToggle (MinitonicAudioProcessor& p, TimeSnapSettings::Slot s) : processor (p), slot (s) {}
+    TimeSnapToggle (FonicAudioProcessor& p, TimeSnapSettings::Slot s) : processor (p), slot (s) {}
 
     void paint (juce::Graphics& g) override
     {
         const bool on = processor.timeSnap.enabled[slot].load();
         auto r = getLocalBounds().toFloat().reduced (1.0f);
-        MinitonicLookAndFeel::squareButton (g, r, on);
+        FonicLookAndFeel::squareButton (g, r, on);
 
         // metronome: tapered body with a pendulum arm
         auto icon = r.reduced (r.getWidth() * 0.22f, r.getHeight() * 0.14f);
-        g.setColour (on ? MinitonicLookAndFeel::blue : MinitonicLookAndFeel::text);
+        g.setColour (on ? FonicLookAndFeel::blue : FonicLookAndFeel::text);
         juce::Path body;
         const float inset = icon.getWidth() * 0.18f;
         body.startNewSubPath (icon.getX(), icon.getBottom());
@@ -196,7 +196,7 @@ public:
     }
 
 private:
-    MinitonicAudioProcessor& processor;
+    FonicAudioProcessor& processor;
     TimeSnapSettings::Slot slot;
 };
 
@@ -205,7 +205,7 @@ private:
 class PitchSnapControl : public juce::Component
 {
 public:
-    PitchSnapControl (MinitonicAudioProcessor&, bool noise);
+    PitchSnapControl (FonicAudioProcessor&, bool noise);
 
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
@@ -214,25 +214,25 @@ private:
     juce::Rectangle<float> noteArea() const;
     juce::Rectangle<float> arrowArea() const;
 
-    MinitonicAudioProcessor& processor;
+    FonicAudioProcessor& processor;
     bool isNoise;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PitchSnapControl)
 };
 
 //==============================================================================
-class MinitonicAudioProcessorEditor  : public juce::AudioProcessorEditor
+class FonicAudioProcessorEditor  : public juce::AudioProcessorEditor
 {
 public:
-    MinitonicAudioProcessorEditor (MinitonicAudioProcessor&);
-    ~MinitonicAudioProcessorEditor() override;
+    FonicAudioProcessorEditor (FonicAudioProcessor&);
+    ~FonicAudioProcessorEditor() override;
 
     void paint (juce::Graphics&) override;
     void resized() override;
 
 private:
-    MinitonicAudioProcessor& audioProcessor;
-    MinitonicLookAndFeel lookAndFeel;
+    FonicAudioProcessor& audioProcessor;
+    FonicLookAndFeel lookAndFeel;
 
     struct Control
     {
@@ -254,5 +254,5 @@ private:
     void addShapes (const juce::String& paramID, ShapeSelector::IconType type, int numIcons, bool vertical);
     Control* findControl (const juce::String& paramID);
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MinitonicAudioProcessorEditor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FonicAudioProcessorEditor)
 };

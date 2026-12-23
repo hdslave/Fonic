@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate fitted .vstpreset files by loading them into the actual Minitonic VST3."""
+"""Validate fitted .vstpreset files by loading them into the actual Fonic VST3."""
 import argparse
 import json
 import sys
@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-from ab_compare import MINI_VST3, clamp
+from ab_compare import FONIC_VST3, clamp
 from fit_core import SR, TargetLoss, load_bridge, load_target, render_voice
 
 CONTINUOUS = {
@@ -108,7 +108,7 @@ def main():
     entries = [x for x in report["entries"] if "error" not in x]
     if args.limit:
         entries = entries[:args.limit]
-    plugin = load_plugin(str(MINI_VST3))
+    plugin = load_plugin(str(FONIC_VST3))
     lib = load_bridge()
     rows = []
     for i, entry in enumerate(entries):
