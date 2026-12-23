@@ -129,8 +129,10 @@ Then, in the host app, put the instrument on a track, as the host's own document
 
 Controls
 --------
-Six encoder pages. The first four are the sections of the screen, and their
-encoders follow each section from left to right and down.
+Six encoder pages. The first four are the sections of the screen, read from top
+to bottom. Output goes along each row from left to right. Below the frequency
+slider, Oscillator and Noise go down each column in turn, from left to right, so
+Rate comes straight after the Amount above it.
 
 Page        1         2         3         4         5       6
 Output      Mix       EQ Freq   Distort   EQ Gain   Level   Pan

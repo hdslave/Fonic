@@ -13,8 +13,10 @@ CLAP 1.2 instrument following the [sp16plugins](https://github.com/hdslave/sp16p
 
 ## Encoders
 
-Each page follows its section on the screen from left to right and down. Tapping a section, or opening the screen, puts
-the encoders on the page of the lit section.
+The first four pages follow their section on the screen from top to bottom. Output goes along each row from left to
+right. Below the frequency slider, Oscillator and Noise go down each column in turn, from left to right, so Mod Rate
+comes straight after the Mod Amount above it. Tapping a section, or opening the screen, puts the encoders on the page of
+the lit section.
 
 | Page | 1 | 2 | 3 | 4 | 5 | 6 | SHIFT + 1 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
