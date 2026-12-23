@@ -159,10 +159,11 @@ const ParamInfo kParams[kParamCount] = {
 static_assert(sizeof(kParams) / sizeof(kParams[0]) == kParamCount, "parameter table out of step with the enum");
 
 constexpr clap_id kNone = CLAP_INVALID_ID;
-// Slots 1-6 are the six encoders; 7 and 8 sit under SHIFT.
+// Slots 1-6 are the six encoders; 7 and 8 sit under SHIFT. Each page follows its section on the screen, left to right
+// and down, so encoder 1 is its first control and the last encoder in use its last (SPEC 6.2).
 const tpl::RemotePage kPages[] = {
     {"Output", {kMix, kEqFreq, kDistort, kEqGain, kLevel, kPan, kNone, kNone}},
-    {"Oscillator", {kOscWave, kOscFreq, kOscDecay, kPitchModAmt, kPitchModRate, kOscAttack, kPitchModShape, kNone}},
+    {"Oscillator", {kOscWave, kOscFreq, kPitchModAmt, kPitchModRate, kOscAttack, kOscDecay, kPitchModShape, kNone}},
     {"Noise", {kNoiseFiltMode, kNoiseFiltFreq, kNoiseQ, kNoiseEnvShape, kNoiseAttack, kNoiseDecay, kNoiseStereo, kNone}},
     {"Velocity", {kVelOsc, kVelNoise, kVelMod, kNone, kNone, kNone, kNone, kNone}},
     {"Snap Pitch", {kSnapKey, kSnapMode, kSnapOsc, kSnapOscDeg, kSnapNoise, kSnapNoiseDeg, kNone, kNone}},
@@ -260,6 +261,7 @@ class MiniScreen
     double valueAt(const Ctl& k, const tpl::ParamInfo& p, int x, int y) const;
     int categoryOf(int preset) const;
     void showPreset(int preset);
+    void takeHostPage();
     void selectPage(uint32_t page);
     void endDrag();
 
@@ -810,8 +812,8 @@ void MiniScreen::open(int width, int height)
     popup_ = 0;
     endDrag(); // a new canvas: the controls are somewhere else now
     m_.screenRendered();
-    if (page_ != 0)
-        m_.suggestPage(page_); // opening on a page other than the first: the encoders follow (SPEC 6.2)
+    takeHostPage();        // an encoder may have lit another section while the screen was closed
+    m_.suggestPage(page_); // the first page too: the host's page may have moved since the last time (SPEC 6.2)
 }
 
 void MiniScreen::close()
@@ -828,12 +830,22 @@ void MiniScreen::followParam(uint32_t index)
     m_.screenChanged();
 }
 
+void MiniScreen::takeHostPage()
+{
+    const uint32_t serial = hostPageSerial_.load(std::memory_order_acquire);
+    if (serial == hostPageSeen_)
+        return;
+    hostPageSeen_ = serial;
+    page_ = hostPage_.load(std::memory_order_relaxed); // an encoder was turned on the host's page
+}
+
 void MiniScreen::selectPage(uint32_t page)
 {
-    if (page >= kSections || page == page_)
+    if (page >= kSections)
         return;
+    takeHostPage(); // an encoder turned before this must not light its section over the one chosen now
     page_ = page;
-    m_.suggestPage(page);
+    m_.suggestPage(page); // also for the lit section: a tap brings the encoders back when the host's page has moved
 }
 
 void MiniScreen::endDrag()
@@ -890,12 +902,7 @@ uint32_t MiniScreen::paint(tpl::Canvas& c, bool full, sixteen_screen_rect_t* dir
     }
     if (c.width() != width_ || c.height() != height_)
         open(c.width(), c.height());
-    const uint32_t serial = hostPageSerial_.load(std::memory_order_acquire);
-    if (serial != hostPageSeen_)
-    {
-        hostPageSeen_ = serial;
-        page_ = hostPage_.load(std::memory_order_relaxed); // an encoder was turned on the host's page
-    }
+    takeHostPage();
     View now{};
     for (uint32_t i = 0; i < kParamCount; ++i)
         now.v[i] = m_.value(i);

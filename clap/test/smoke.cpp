@@ -24,6 +24,7 @@ struct Events
     std::vector<clap_event_note_t> notes;
     std::vector<clap_event_param_value_t> params;
     std::vector<clap_event_transport_t> tempos;
+    std::vector<clap_event_param_gesture_t> gestures;
     std::vector<const clap_event_header_t*> list;
     clap_input_events_t in{};
     clap_output_events_t out{};
@@ -47,7 +48,7 @@ struct Events
             return true;
         };
     }
-    void clear() { notes.clear(); params.clear(); tempos.clear(); list.clear(); }
+    void clear() { notes.clear(); params.clear(); tempos.clear(); gestures.clear(); list.clear(); }
     void tempo(uint32_t time, double bpm)
     {
         clap_event_transport_t t{};
@@ -70,9 +71,17 @@ struct Events
         p.param_id = id; p.note_id = -1; p.port_index = -1; p.channel = -1; p.key = -1; p.value = v;
         params.push_back(p);
     }
+    void turn(clap_id id) // the host starts an encoder turn
+    {
+        clap_event_param_gesture_t g{};
+        g.header = {sizeof g, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_GESTURE_BEGIN, 0};
+        g.param_id = id;
+        gestures.push_back(g);
+    }
     void seal() // events must be time-ordered; this test only adds them in order
     {
         list.clear();
+        for (auto& g : gestures) list.push_back(&g.header);
         for (auto& p : params) list.push_back(&p.header); // a value sent with a note at the same frame applies to it
         for (auto& t : tempos) list.push_back(&t.header);
         for (auto& n : notes) list.push_back(&n.header);
@@ -115,11 +124,22 @@ struct Run
     }
 };
 
-const clap_plugin_t* make(double sr)
+// The same host with clap.remote-controls: it keeps the page the plug-in asks for.
+int suggestions = 0;
+clap_id suggested = CLAP_INVALID_ID;
+const clap_host_remote_controls_t kHostPages = {[](const clap_host_t*) {},
+                                                [](const clap_host_t*, clap_id page) { ++suggestions; suggested = page; }};
+const clap_host_t kPageHost = {CLAP_VERSION_INIT, nullptr, "smoke", "test", "", "0",
+                               [](const clap_host_t*, const char* id) -> const void* {
+                                   return std::strcmp(id, CLAP_EXT_REMOTE_CONTROLS) ? nullptr : &kHostPages;
+                               },
+                               [](const clap_host_t*) {}, [](const clap_host_t*) {}, [](const clap_host_t*) {}};
+
+const clap_plugin_t* make(double sr, const clap_host_t& host = kHost)
 {
     const auto* f = static_cast<const clap_plugin_factory_t*>(clap_entry.get_factory(CLAP_PLUGIN_FACTORY_ID));
     const auto* d = f->get_plugin_descriptor(f, 0);
-    const clap_plugin_t* p = f->create_plugin(f, &kHost, d->id);
+    const clap_plugin_t* p = f->create_plugin(f, &host, d->id);
     p->init(p);
     p->activate(p, sr, 1, 2048);
     p->start_processing(p);
@@ -161,6 +181,26 @@ int main()
         CHECK(info.default_value >= info.min_value && info.default_value <= info.max_value, "default range %s", info.name);
     }
     CHECK(rc->count(a.p) == 6, "six encoder pages");
+    {   // The encoder pages, slot by slot. Slots 1-6 are the encoders, slot 7 is SHIFT + encoder 1.
+        const clap_id no = CLAP_INVALID_ID;
+        const struct { const char* name; clap_id ids[CLAP_REMOTE_CONTROLS_COUNT]; } kExpected[] = {
+            {"Output", {14, 15, 17, 16, 18, 19, no, no}},    // Mix, EQ Freq, Distort, EQ Gain, Level, Pan
+            {"Oscillator", {0, 1, 3, 4, 5, 6, 2, no}},       // Waveform, Freq, Mod Amount, Mod Rate, Attack, Decay, Shape
+            {"Noise", {7, 8, 9, 10, 11, 12, 13, no}},        // Mode, Freq, Q, Env Shape, Attack, Decay, Stereo
+            {"Velocity", {20, 21, 22, no, no, no, no, no}},  // Osc, Noise, Mod
+            {"Snap Pitch", {23, 24, 25, 26, 27, 28, no, no}},
+            {"Snap Time", {29, 30, 31, 32, no, no, no, no}}};
+        uint32_t i = 0;
+        for (const auto& want : kExpected)
+        {
+            clap_remote_controls_page_t page{};
+            CHECK(rc->get(a.p, i, &page) && page.page_id == i, "encoder page %u", i);
+            CHECK(! std::strcmp(page.page_name, want.name), "page %u is %s", i, page.page_name);
+            for (int k = 0; k < CLAP_REMOTE_CONTROLS_COUNT; ++k)
+                CHECK(page.param_ids[k] == want.ids[k], "%s slot %d has parameter %u", want.name, k + 1, page.param_ids[k]);
+            ++i;
+        }
+    }
 
     // a hit sounds, ends exactly once, and the plug-in then sleeps
     a.ev.note(CLAP_EVENT_NOTE_ON, 0, 60);
@@ -394,6 +434,93 @@ int main()
         scr->touch(a.p, 0, 700, 15);
         compareFrame("close browser");
         scr->on_close(a.p);
+    }
+
+    {   // The controls on the panel, in reading order, are encoders 1 to 6 of their page: a drag on each one on the
+        // screen moves the parameter in that slot and no other.
+        Run d;
+        d.p = make(sr);
+        const auto* ds = (const sixteen_plugin_screen_t*) d.p->get_extension(d.p, SIXTEEN_EXT_SCREEN);
+        ds->on_open(d.p, 780, 285);
+        const struct { uint32_t page; int count; int at[6][2]; } kPanel[] = {
+            {0, 6, {{100, 82}, {100, 114}, {51, 154}, {148, 154}, {51, 217}, {148, 217}}},
+            {1, 6, {{322, 42}, {322, 95}, {304, 164}, {304, 222}, {363, 190}, {413, 190}}},
+            {2, 6, {{568, 42}, {568, 95}, {484, 189}, {550, 191}, {609, 190}, {659, 190}}},
+            {3, 3, {{735, 43}, {735, 128}, {735, 213}}}};
+        for (const auto& section : kPanel)
+        {
+            clap_remote_controls_page_t page{};
+            rc->get(d.p, section.page, &page);
+            for (int k = 0; k < section.count; ++k)
+            {
+                double before[33], after[33];
+                for (clap_id id = 0; id < 33; ++id) pa->get_value(d.p, id, before + id);
+                const int x = section.at[k][0], y = section.at[k][1];
+                ds->touch(d.p, SIXTEEN_TOUCH_DOWN, x, y);
+                ds->touch(d.p, SIXTEEN_TOUCH_MOVE, x + 20, y - 40);
+                ds->touch(d.p, SIXTEEN_TOUCH_UP, x + 20, y - 40);
+                for (clap_id id = 0; id < 33; ++id) pa->get_value(d.p, id, after + id);
+                for (clap_id id = 0; id < 33; ++id)
+                    CHECK((after[id] != before[id]) == (id == page.param_ids[k]),
+                          "%s encoder %d: parameter %u went from %f to %f", page.page_name, k + 1, id, before[id], after[id]);
+            }
+        }
+        ds->on_close(d.p);
+        d.p->stop_processing(d.p); d.p->deactivate(d.p); d.p->destroy(d.p);
+    }
+
+    {   // The host's encoders follow the lit section whenever the screen opens and whenever a section is tapped, also
+        // when the plug-in had no section to change: the host's page may have moved in between (SPEC 6.2).
+        Run d;
+        d.p = make(sr, kPageHost);
+        const auto* ds = (const sixteen_plugin_screen_t*) d.p->get_extension(d.p, SIXTEEN_EXT_SCREEN);
+        std::vector<uint32_t> pixels(780 * 285);
+        sixteen_screen_surface_t surf{};
+        surf.struct_size = sizeof surf;
+        surf.version = SIXTEEN_SCREEN_VERSION;
+        surf.pixels = pixels.data();
+        surf.width = 780;
+        surf.height = 285;
+        surf.stride = 780;
+        sixteen_screen_rect_t dirty[16];
+        auto expect = [&](clap_id page, const char* what) {
+            CHECK(suggestions == 1 && suggested == page, "%s: %d suggestions, page %u", what, suggestions, suggested);
+            suggestions = 0;
+        };
+        auto tap = [&](int x) {
+            ds->touch(d.p, SIXTEEN_TOUCH_DOWN, x, 270); // below the controls of every section
+            ds->touch(d.p, SIXTEEN_TOUCH_UP, x, 270);
+        };
+        auto hostTurns = [&](clap_id id) {
+            d.ev.clear();
+            d.ev.turn(id);
+            d.process(64);
+        };
+        ds->on_open(d.p, 780, 285);
+        expect(0, "opening on the first section");
+        tap(100);
+        expect(0, "tapping the lit first section");
+        tap(320);
+        expect(1, "tapping another section");
+        tap(320);
+        expect(1, "tapping it again");
+        ds->on_close(d.p);
+        ds->on_open(d.p, 780, 285);
+        expect(1, "opening again");
+        ds->on_close(d.p);
+        hostTurns(14); // Mix, pinned to an encoder of the host's own, while the screen is closed: OUTPUT will be lit
+        CHECK(suggestions == 0, "an encoder turn does not move the host's page");
+        ds->on_open(d.p, 780, 285);
+        expect(0, "opening after the host turned an encoder of another section");
+        ds->render(d.p, &surf, true, dirty, 16);
+        hostTurns(20); // Vel > OSC, and a tap before the next paint: the tap was last
+        tap(560);
+        expect(2, "tapping after an encoder turn");
+        ds->render(d.p, &surf, false, dirty, 16);
+        CHECK(ds->selector_turn(d.p, 1), "the tapped section stayed lit");
+        expect(3, "the selector steps on from the tapped section");
+        ds->on_close(d.p);
+        d.p->stop_processing(d.p); d.p->deactivate(d.p); d.p->destroy(d.p);
     }
 
     {   // snap maths, same cases as the JUCE plug-in's self-test

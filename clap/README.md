@@ -5,10 +5,26 @@ CLAP 1.2 instrument following the [sp16plugins](https://github.com/hdslave/sp16p
 `package.sh` come from the sp16plugins template (MIT, see `LICENSE-sp16plugins`).
 
 - Plug-in id `io.github.minitonic.minitonic` (never change once released).
-- 33 parameters, 6 encoder pages (Oscillator, Noise, Output, Velocity, Snap Pitch, Snap Time), `clap.state`, note port
+- 33 parameters, 6 [encoder pages](#encoders), `clap.state`, note port
   (CLAP dialect), NOTE_END, choke (64-frame fade), `CLAP_PROCESS_SLEEP` when silent. One monophonic voice, last note
   retriggers; key 60 = pitch 0.
 - Screen page (org.sixteen.screen v1+v2) and the 430 factory presets are built in.
+
+## Encoders
+
+Each page follows its section on the screen from left to right and down. Tapping a section, or opening the screen, puts
+the encoders on the page of the lit section.
+
+| Page | 1 | 2 | 3 | 4 | 5 | 6 | SHIFT + 1 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Output | Mix | EQ Freq | Distort | EQ Gain | Level | Pan | |
+| Oscillator | Waveform | OSC Freq | Mod Amount | Mod Rate | Attack | Decay | Mod Shape |
+| Noise | Filter Mode | Filter Freq | Filter Q | Env Shape | Attack | Decay | Stereo |
+| Velocity | OSC | Noise | Mod | | | | |
+| Snap Pitch | Key | Scale | OSC Snap | OSC Degrees | Noise Snap | Noise Degrees | |
+| Snap Time | OSC Attack | OSC Decay | Noise Attack | Noise Decay | | | |
+
+Slot 7 is under SHIFT on hosts that offer it. Its controls are also buttons on the screen.
 
 ## Desktop build + smoke test (Windows/MSVC)
 
