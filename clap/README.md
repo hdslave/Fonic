@@ -239,4 +239,6 @@ long enough spans with both channels active, round-to-nearest and flush-to-zero.
 `ctest --test-dir clap/build --output-on-failure` for the desktop suite. The `fonic_voice` test also checks
 the scalar and vector paths on ARM using one-frame renders as the reference.
 
-Unzip the ZIP at the root of the stick. `release-docs/` is the documentation payload shipped beside the plug-in.
+The contents of the release ZIP, `Fonic.clap` and the `Fonic` folder, are dragged into the stick's `Plugins` folder.
+`release-docs/` is the documentation payload, in `Fonic/docs/` there. The ZIP of 0.1.16 still has the older layout, with a
+`Plugins` and a `PluginDocs` folder.

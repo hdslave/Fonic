@@ -15,7 +15,7 @@ See [clap/README.md](clap/README.md). In short, desktop smoke test on Windows:
 clap\build.bat
 ```
 
-The SP-16 ARM build uses the sp16plugins Docker toolchain described there. The release ZIP is unpacked at the root of the SP-16 USB stick.
+The SP-16 ARM build uses the sp16plugins Docker toolchain described there. The release ZIP is unzipped on the computer, and `Fonic.clap` and the `Fonic` folder are dragged into the `Plugins` folder of the SP-16 USB stick. The ZIP of 0.1.16 has the older layout: copy only `Fonic.clap` from it into that folder.
 
 ## Build the desktop JUCE plug-in
 

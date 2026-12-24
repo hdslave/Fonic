@@ -114,16 +114,21 @@ A zero Random rate still picks a different fixed pitch on each hit.
 
 Installing
 ----------
-Extract the ZIP at the root of the USB stick you use to start your host app. It adds
+Unzip this file on your computer. On the USB stick you start your host app from, open
+the Plugins folder (make it at the root of the stick if there is none) and drag these
+two into it:
 
-  Plugins/Fonic.clap
-  PluginDocs/Fonic-docs/   (this folder)
+  Fonic.clap
+  Fonic   (a folder: this file is in its docs folder)
 
-This replaces Plugins/minitonic.clap. Delete that file if it is still there.
-Projects and presets are not affected. The old folder PluginDocs/Minitonic-docs
-can go too.
+If the computer asks, replace the older copies of these two. Eject the stick before you
+pull it out.
 
-To remove the plug-in, delete Plugins/Fonic.clap and PluginDocs/Fonic-docs.
+Fonic.clap replaces minitonic.clap. Delete that file if it is still in the Plugins
+folder. Projects and presets are not affected. Older releases kept this file in a folder
+of PluginDocs on the stick, which can go too.
+
+To remove the plug-in, delete Fonic.clap and the Fonic folder.
 
 Then, in the host app, put the instrument on a track, as the host's own documentation says.
 
