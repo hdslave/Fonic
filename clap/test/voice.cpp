@@ -781,6 +781,191 @@ void balanceEndpoints()
     }
 }
 
+// The sharpest corner in a stretch of audio. A step has a corner as high as itself.
+double corner(const Samples& x, int from, int to)
+{
+    double peak = 0;
+    for (int i = from; i < to; ++i)
+        peak = std::max(peak, std::fabs(double(x[i]) - 2.0 * x[i - 1] + x[i - 2]));
+    return peak;
+}
+
+void liveJumps()
+{
+    // A control turned at once must glide, not step every 32 samples. On a low, steady tone or rumble every step
+    // stands out as a corner, about 30 times as sharp as those of a glide. The limits, in corners of the steady sound,
+    // lie between the two. Start inside a tick too.
+    struct Jump { const char* name; float Params::*value; float from, to; bool noise; double limit; float eqGain = 0; };
+    for (const Jump& j : {Jump{"pan", &Params::pan, 0.0f, 1.0f, false, 200},
+                          Jump{"pan back", &Params::pan, 1.0f, -1.0f, false, 500},
+                          Jump{"mix", &Params::mix, 0.0f, 0.5f, false, 7},
+                          Jump{"mix back", &Params::mix, 0.5f, 0.0f, false, 40},
+                          Jump{"EQ gain up", &Params::eqGainDb, -12.0f, 12.0f, false, 250},
+                          Jump{"EQ gain down", &Params::eqGainDb, 24.0f, 0.0f, false, 60},
+                          Jump{"light distortion", &Params::distort, 0.0f, 0.2f, false, 35},
+                          Jump{"distortion off", &Params::distort, 0.2f, 0.0f, false, 180},
+                          Jump{"filter Q up", &Params::noiseQ, 0.7f, 8.0f, true, 35},
+                          Jump{"filter Q down", &Params::noiseQ, 8.0f, 0.7f, true, 6},
+                          Jump{"EQ frequency in a boost", &Params::eqFreq, 60.0f, 8000.0f, false, 440, 40},
+                          Jump{"EQ frequency in a cut", &Params::eqFreq, 60.0f, 8000.0f, false, 200, -40},
+                          Jump{"waveform to triangle", &Params::oscWave, 0.0f, 1.0f, false, 2},
+                          Jump{"waveform to sine", &Params::oscWave, 1.0f, 0.0f, false, 1.5}})
+    {
+        Params p;
+        p.oscFreqHz = 60;
+        p.oscDecayMs = p.noiseDecayMs = 10000;
+        p.noiseFiltFreq = 60;
+        p.eqFreq = 60;
+        p.mix = j.noise ? 1.0f : 0.0f;
+        p.eqGainDb = j.eqGain;
+        p.*j.value = j.from;
+        DrumVoice voice;
+        voice.prepare(44100);
+        const auto before = hit(voice, p, 22063);
+        p.*j.value = j.to;
+        voice.setParams(p);
+        Samples x(22050), right(22050);
+        for (int i = 0; i < 22050; i += 63)
+            voice.process(x.data() + i, right.data() + i, 63);
+        x.insert(x.begin(), before.end() - 2, before.end());
+        const double steady = std::max(corner(before, 11025, 22063), corner(x, 11025, 22052));
+        check(corner(x, 2, 11025) < j.limit * steady, j.name, corner(x, 2, 11025) / steady);
+    }
+}
+
+void glidingChain()
+{
+    // While a control glides, another mixer runs. A move too small to hear must leave both sides as they were, with
+    // everything in the chain at work: noise in stereo, distortion, the equalizer, velocity.
+    struct Move { const char* name; float Params::*value; float by; };
+    for (const Move& move : {Move{"filter frequency", &Params::noiseFiltFreq, 1e-3f}, Move{"filter Q", &Params::noiseQ, 1e-6f},
+                             Move{"EQ frequency", &Params::eqFreq, 1e-3f}, Move{"EQ gain", &Params::eqGainDb, 1e-5f},
+                             Move{"distortion", &Params::distort, 1e-6f}, Move{"mix", &Params::mix, 1e-6f},
+                             Move{"waveform", &Params::oscWave, 1e-6f}, Move{"pan", &Params::pan, 1e-6f}})
+        for (int width : {0, 1, 2, 3}) // mono, stereo, mono to stereo during the glide, and after it
+            for (float distort : {0.0f, 0.3f, 0.8f})
+            {
+                Params p;
+                p.oscFreqHz = 90;
+                p.oscWave = 0.6f;
+                p.oscDecayMs = p.noiseDecayMs = 3000;
+                p.noiseFiltFreq = 1500;
+                p.noiseQ = 3;
+                p.eqFreq = 400;
+                p.eqGainDb = 15;
+                p.mix = 0.65f;
+                p.pan = 0.2f;
+                p.distort = distort;
+                p.velNoise = p.velOsc = 1;
+                p.noiseStereo = width == 1;
+                Samples out[2][2];
+                for (int moved : {0, 1})
+                {
+                    Params q = p;
+                    DrumVoice voice;
+                    voice.prepare(44100);
+                    voice.setParams(q);
+                    voice.noteOn(60, 0.6f);
+                    for (auto& side : out[moved]) side.assign(8192, 0.0f);
+                    for (int i = 0; i < 8192; i += 64)
+                    {
+                        if (moved && i >= 1024 && i < 3072) q.*move.value += (i & 64) ? move.by : -move.by;
+                        if ((width == 2 && i == 2048) || (width == 3 && i == 6016)) q.noiseStereo = true;
+                        voice.setParams(q);
+                        voice.process(out[moved][0].data() + i, out[moved][1].data() + i, 64);
+                    }
+                }
+                for (int side : {0, 1})
+                    check(difference(out[0][side], out[1][side]) < 2e-3, move.name, difference(out[0][side], out[1][side]));
+            }
+}
+
+void hitAfterMove()
+{
+    // Whatever glided when the next hit comes, that hit sounds as if nothing had.
+    struct Move { const char* name; float Params::*value; float from; };
+    for (const Move& move : {Move{"hit after waveform", &Params::oscWave, 0.1f}, Move{"hit after EQ frequency", &Params::eqFreq, 4000.0f},
+                             Move{"hit after EQ gain", &Params::eqGainDb, -20.0f}, Move{"hit after distortion", &Params::distort, 0.0f},
+                             Move{"hit after mix", &Params::mix, 0.6f}, Move{"hit after pan", &Params::pan, -1.0f},
+                             Move{"hit after level", &Params::levelDb, -30.0f}})
+        for (int moved : {64, 2048 - 64, 2048 - 32, 2048}) // settled, on its way, its first tick, and with the hit
+        {
+            Params p;
+            p.oscWave = 1.3f;
+            p.oscDecayMs = 3000;
+            p.eqFreq = 300;
+            p.eqGainDb = 12;
+            p.mix = 0;
+            p.distort = 0.4f;
+            Samples out[2][2];
+            for (int moves : {0, 1})
+            {
+                Params q = p;
+                if (moves) q.*move.value = move.from;
+                DrumVoice voice;
+                voice.prepare(44100);
+                voice.setParams(q);
+                voice.noteOn(60, 1);
+                float l[64], r[64];
+                for (int i = 0; i < 2048; i += 32)
+                {
+                    if (i == moved) voice.setParams(p);
+                    voice.process(l, r, 32);
+                }
+                if (moved == 2048) voice.setParams(p);
+                voice.noteOn(60, 1);
+                for (int i = 0; i < 4096; i += 64)
+                {
+                    voice.process(l, r, 64);
+                    out[moves][0].insert(out[moves][0].end(), l, l + 64);
+                    out[moves][1].insert(out[moves][1].end(), r, r + 64);
+                }
+            }
+            check(out[0][0] == out[1][0] && out[0][1] == out[1][1], move.name, difference(out[0][0], out[1][0]));
+        }
+}
+
+void modulationLimit()
+{
+    // Sine and Random reach 48 st. A hit with more on the control starts there and does not slide down to it.
+    for (int shape : {1, 2})
+        for (float sign : {-1.0f, 1.0f})
+        {
+            Params p;
+            p.mix = 0;
+            p.oscFreqHz = 440;
+            p.pitchModShape = shape;
+            p.pitchModRate = 9;
+            p.pitchModAmt = 48 * sign;
+            DrumVoice limit, beyond;
+            limit.prepare(44100);
+            beyond.prepare(44100);
+            const auto x = hit(limit, p, 4096);
+            p.pitchModAmt = 96 * sign;
+            check(difference(x, hit(beyond, p, 4096)) == 0, "modulation starts at its limit", shape);
+        }
+}
+
+void brokenVelocity()
+{
+    // Not a number counts as zero, and anything else is limited to 0..1.
+    const auto play = [](float velocity) {
+        DrumVoice voice;
+        voice.prepare(44100);
+        Params p;
+        p.velOsc = p.velNoise = p.velMod = 0.5f;
+        p.pitchModAmt = 24;
+        voice.setParams(p);
+        voice.noteOn(60, velocity);
+        Samples left(4096), right(4096);
+        voice.process(left.data(), right.data(), 4096);
+        return left;
+    };
+    for (float velocity : {NAN, -INFINITY, -1.0f})
+        check(difference(play(velocity), play(0)) == 0, "a broken velocity counts as zero", velocity);
+    check(difference(play(INFINITY), play(1)) == 0, "an endless velocity counts as full", 1);
+}
+
 #if defined(__arm__) && defined(__ARM_NEON)
 void oscillatorPaths()
 {
@@ -859,6 +1044,11 @@ int main()
     sineCrossings();
     balanceEndpoints();
     panAutomation();
+    liveJumps();
+    glidingChain();
+    hitAfterMove();
+    modulationLimit();
+    brokenVelocity();
 #if defined(__arm__) && defined(__ARM_NEON)
     oscillatorPaths();
 #endif

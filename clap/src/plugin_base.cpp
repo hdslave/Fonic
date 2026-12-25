@@ -44,6 +44,17 @@ double PluginBase::clamp(uint32_t index, double v) const
     return (p.flags & CLAP_PARAM_IS_STEPPED) ? std::round(v) : v;
 }
 
+void PluginBase::valueText(uint32_t index, double v, char* out, uint32_t size) const
+{
+    // A host may ask about any number. The table's functions only know the parameter's range.
+    v = clamp(index, v);
+    const ParamInfo& p = def_.params[index];
+    if (p.toText)
+        p.toText(v, out, size);
+    else
+        std::snprintf(out, size, "%g", v);
+}
+
 void PluginBase::setFromHost(uint32_t index, double v)
 {
     v = clamp(index, v);
@@ -101,6 +112,7 @@ bool PluginBase::paramEvent(const clap_event_header_t* e)
 
 void PluginBase::setAllFromMain(const double* values)
 {
+    onReplaceAll();
     patch_.fetch_add(1, std::memory_order_release); // pre-load queued reports are stale; only ends already sent pass
     for (uint32_t i = 0; i < def_.paramCount; ++i)
         values_[i].store(clamp(i, values[i]), std::memory_order_relaxed);
@@ -118,7 +130,8 @@ void PluginBase::editFromScreen(uint32_t index, double v, Gesture gesture)
     mainRevision_.fetch_add(1, std::memory_order_release);
     uint32_t w = queueWrite_.load(std::memory_order_relaxed);
     const uint32_t free = kQueueSize - (w - queueRead_.load(std::memory_order_acquire));
-    const uint32_t need = (gesture == Gesture::Begin || gesture == Gesture::End) ? 2u : 3u;
+    // Whatever is under way, leave room for its last value and its END.
+    const uint32_t need = 2u + (gesture == Gesture::Begin ? 2u : gesture == Gesture::Single ? 3u : gesture == Gesture::End ? 0u : 1u);
     if (free >= need)
     {
         const auto patch = patch_.load(std::memory_order_relaxed);
@@ -133,12 +146,30 @@ void PluginBase::editFromScreen(uint32_t index, double v, Gesture gesture)
         queueWrite_.store(w, std::memory_order_release);
     }
     // else: the host has not called process or flush for a long while; the value is set, only its report is lost.
-    if (hostParams_ && hostParams_->request_flush)
-        hostParams_->request_flush(host_); // the host then calls process or flush, which sends the queue
+    askForFlush();
     // flush does not apply the value to the sound: a sleeping plug-in would hear it only at its next wake, and glide
     // to it then. Ask to process now, so it sounds as if the plug-in had never slept (SPEC 11.6). Any thread (CLAP).
     if (active_ && host_->request_process)
         host_->request_process(host_);
+}
+
+void PluginBase::endGesture(uint32_t index)
+{
+    const uint32_t w = queueWrite_.load(std::memory_order_relaxed);
+    if (w - queueRead_.load(std::memory_order_acquire) < kQueueSize)
+    {
+        // Sent only if the host has seen the begin, like every end (sendQueuedEdits).
+        queue_[w % kQueueSize] = {0.0, patch_.load(std::memory_order_relaxed), CLAP_EVENT_PARAM_GESTURE_END,
+                                  static_cast<uint8_t>(index)};
+        queueWrite_.store(w + 1, std::memory_order_release);
+    }
+    askForFlush();
+}
+
+void PluginBase::askForFlush()
+{
+    if (hostParams_ && hostParams_->request_flush)
+        hostParams_->request_flush(host_); // the host then calls process or flush, which sends the queue
 }
 
 uint64_t PluginBase::hostRows(const clap_input_events_t* in) const
@@ -206,6 +237,13 @@ bool PluginBase::sendQueuedEdits(const clap_output_events_t* out, const clap_inp
             sentBegin_[edit.index] = !end;
         }
     }
+    // The host refused the rest until its next call. Its own values of this call are still newer than those.
+    for (uint32_t i = dropRows ? r : w; i != w; ++i)
+    {
+        ScreenEdit& edit = queue_[i % kQueueSize];
+        if (edit.type == CLAP_EVENT_PARAM_VALUE && (dropRows & (1ull << edit.index)) != 0)
+            edit.patch = ~patch_.load(std::memory_order_relaxed); // as stale as one from before a preset load
+    }
     queueRead_.store(r, std::memory_order_release);
     return r == w; // false: the remainder waits for the next call, which the caller asks for
 }
@@ -237,7 +275,8 @@ void PluginBase::suggestPage(uint32_t pageIndex)
 //
 // [version: 1 byte] [count: 2 bytes] then count records of [parameter id: 4 bytes] [value: 8 bytes, IEEE double],
 // little-endian. Each value is stored with its id, so a later version that adds parameters still reads old states:
-// the new parameters keep their defaults and unknown ids are skipped.
+// the new parameters keep their defaults and unknown ids are skipped. A plug-in's note (stateNote) is one more record,
+// under an id that is no parameter.
 
 namespace
 {
@@ -254,16 +293,18 @@ uint64_t get(const uint8_t*& p, int bytes)
     return v;
 }
 constexpr uint32_t kMaxRecords = 256;
+constexpr clap_id kNoteRecord = 0x45544f4e; // "NOTE"
 } // namespace
 
 bool PluginBase::saveState(const clap_ostream_t* stream) const
 {
     if (!stream)
         return false;
-    uint8_t bytes[3 + kMaxParams * 12];
+    uint8_t bytes[3 + (kMaxParams + 1) * 12];
     uint8_t* p = bytes;
+    const uint64_t note = stateNote();
     put(p, def_.stateVersion, 1);
-    put(p, def_.paramCount, 2);
+    put(p, def_.paramCount + (note ? 1 : 0), 2);
     for (uint32_t i = 0; i < def_.paramCount; ++i)
     {
         const double v = value(i);
@@ -271,6 +312,11 @@ bool PluginBase::saveState(const clap_ostream_t* stream) const
         std::memcpy(&bits, &v, sizeof bits);
         put(p, def_.params[i].id, 4);
         put(p, bits, 8);
+    }
+    if (note)
+    {
+        put(p, kNoteRecord, 4);
+        put(p, note, 8);
     }
     // A stream may take fewer bytes than offered (CLAP stream.h): write until everything is taken.
     const uint8_t* at = bytes;
@@ -309,6 +355,7 @@ bool PluginBase::loadState(const clap_istream_t* stream)
     if (version == 0 || version > def_.stateVersion || size != 3 + count * 12ull)
         return false; // written by a newer version of the plug-in, or damaged: refuse it rather than guess
     double values[kMaxParams];
+    uint64_t note = 0;
     for (uint32_t i = 0; i < def_.paramCount; ++i)
         values[i] = def_.params[i].def;
     for (uint32_t r = 0; r < count; ++r)
@@ -320,10 +367,13 @@ bool PluginBase::loadState(const clap_istream_t* stream)
         const int i = indexOf(id);
         if (i >= 0 && std::isfinite(v))
             values[i] = v;
+        else if (i < 0 && id == kNoteRecord)
+            note = bits;
     }
     if (version < def_.stateVersion)
         upgradeState(version, values);
     setAllFromMain(values); // all or nothing: nothing was applied before this point
+    onStateLoaded(note);
     return true;
 }
 
@@ -414,13 +464,9 @@ struct Glue
     static bool valueToText(const clap_plugin_t* p, clap_id id, double v, char* out, uint32_t size)
     {
         const int i = self(p).indexOf(id);
-        if (i < 0 || !out || size == 0)
+        if (i < 0 || !out || size == 0 || !std::isfinite(v))
             return false;
-        const ParamInfo& d = self(p).def_.params[i];
-        if (d.toText)
-            d.toText(v, out, size);
-        else
-            std::snprintf(out, size, "%g", v);
+        self(p).valueText(static_cast<uint32_t>(i), v, out, size);
         return true;
     }
     static bool textToValue(const clap_plugin_t* p, clap_id id, const char* text, double* out)
@@ -444,6 +490,8 @@ struct Glue
             if (end == text)
                 return false;
         }
+        if (! std::isfinite(v))
+            return false;
         *out = self(p).clamp(static_cast<uint32_t>(i), v);
         return true;
     }

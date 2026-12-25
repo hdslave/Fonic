@@ -155,6 +155,14 @@ The other two pages hold what KEY, SCALE, SNAP and SYNC do on the screen:
 Snap Pitch  Key, Scale, OSC Snap, OSC Degrees, Noise Snap, Noise Degrees
 Snap Time   OSC Attack, OSC Decay, Noise Attack, Noise Decay
 
+These two belong to no section, so no tab is lit while the encoders are on them.
+
+SNAP opens the scale degrees. While it is off, the first degree you tap turns it on.
+
+Rate reads in milliseconds for DECAY and in Hz or kHz for SINE and RANDOM. "Hold"
+means no movement: RANDOM then picks one pitch for each hit. Amount goes to 48 st for
+SINE and RANDOM, and to 96 st for DECAY.
+
 Licence
 -------
 See LICENSES.txt in this folder.

@@ -16,7 +16,8 @@ CLAP 1.2 instrument following the [sp16plugins](https://github.com/hdslave/sp16p
 The first four pages follow their section on the screen from top to bottom. Output goes along each row from left to
 right. Below the frequency slider, Oscillator and Noise go down each column in turn, from left to right, so Mod Rate
 comes straight after the Mod Amount above it. Tapping a section, or opening the screen, puts the encoders on the page of
-the lit section.
+the lit section. The Snap pages belong to no section: with the encoders there, no tab is lit, and the screen opens
+again with the same page.
 
 | Page | 1 | 2 | 3 | 4 | 5 | 6 | SHIFT + 1 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -47,6 +48,27 @@ fails with EOVERFLOW under qemu-arm, which the checker reports as "no such file 
 The release ZIP, `build-unit/Fonic-<version>-SP-16.zip`, takes its version from CMakeLists.txt:
 
     docker run --rm -v "%CD%":/repo -w /repo/clap sp16plugins-toolchain cmake --build build-unit --target sp16-zip
+
+## Fixes after 0.1.16 (not released yet)
+
+- Pan, Mix, Waveform, EQ Freq, EQ Gain, Filter Mode, Filter Freq, Filter Q and light Distort glide during a hit
+  instead of stepping every 32 samples. A settled sound and the 430 presets are bit-identical to 0.1.16.
+- Pitch modulation keeps its limits from the first sample of a hit: Amount stops at 48 st for Sine and Random, Rate at
+  2 kHz for Sine. The readouts show the limited value, Mod Rate in ms, Hz or kHz.
+- A velocity that is not a number counts as zero. A Level just above zero no longer breaks the sound.
+- A preset loaded while a finger is on the screen keeps all its values, and the host gets the END of the drag.
+- A project keeps the name of an edited preset, in one extra state record that older versions skip.
+- A full queue of screen edits always keeps room for the END of a drag. When the host refuses an edit and sets the
+  same control itself, its value wins and the older edits are dropped.
+- Every text a parameter shows can be typed back, and Mod Rate reads "Hold" at zero for all three shapes. In the
+  snap menu, the first degree tapped while snap is off turns it on with that degree in.
+- The big knob uses its whole turn, stops at the ends without loading a preset again, and leaves a Snap page for the
+  last section.
+- Long scale names no longer run into their label, and Level no longer reads "-0.0 dB".
+- JUCE plug-in: key, scale, snap and sync are saved with the project, any block size works, a mono output carries both
+  sides, and synced times follow the tempo. Opening a project does not snap its times to another tempo.
+
+`test/voice.cpp` and `test/host.cpp` cover these, except the JUCE plug-in.
 
 ## Encoder order and names in 0.1.16
 

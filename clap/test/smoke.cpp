@@ -386,15 +386,18 @@ int main()
         CHECK(key == 2.0, "key menu set the key to D (%f)", key);
         CHECK(scr->touch(a.p, 0, 20, 200), "tap outside the menu consumed"); // closes it
 
-        // The OSC SNAP drop-down: open it, toggle degree 1 off, the mask drops 127 -> 126 and snap turns on.
+        // The OSC SNAP drop-down: open it and tap degree 1. Snap turns on with that degree in. The next tap takes it out.
         CHECK(scr->touch(a.p, 0, 220, 135), "snap drop-down consumed");
         CHECK(scr->touch(a.p, 2, 220, 135), "snap drop-down lift consumed");
         CHECK(scr->touch(a.p, 0, 350, 85), "degree row consumed"); // DEGREE 1 row at y 76..96
         double mask = 0, ena = 0;
         pa->get_value(a.p, 26 /*snapOscDeg*/, &mask);
         pa->get_value(a.p, 25 /*snapOsc*/, &ena);
+        CHECK(mask == 127.0, "degree 1 stays in the mask (%f)", mask);
+        CHECK(ena == 1.0, "tapping a degree turns snap on (%f)", ena);
+        scr->touch(a.p, 0, 350, 85);
+        pa->get_value(a.p, 26 /*snapOscDeg*/, &mask);
         CHECK(mask == 126.0, "degree 1 toggled off in the mask (%f)", mask);
-        CHECK(ena == 1.0, "toggling a degree turns snap on (%f)", ena);
         scr->touch(a.p, 0, 350, 240); // DONE row closes the menu
         // Compare the retained surface against a new full paint. In
         // particular a host edit under a modal menu must leave it intact.

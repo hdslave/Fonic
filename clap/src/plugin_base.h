@@ -89,6 +89,9 @@ class PluginBase
     double value(uint32_t index) const { return values_[index].load(std::memory_order_relaxed); }
     const ParamInfo& param(uint32_t index) const { return def_.params[index]; }
     int indexOf(clap_id id) const;
+    // How a value reads, for the host and the plug-in's own screen. A plug-in overrides it where the text also depends
+    // on another parameter. [main]
+    virtual void valueText(uint32_t index, double value, char* out, uint32_t size) const;
 
     // An edit made on the plug-in's own screen [main]. Wrap a drag in begin ... end so the host records one gesture.
     enum class Gesture
@@ -99,6 +102,8 @@ class PluginBase
         Single // begin, value and end at once: a button press or a turn of the selector
     };
     void editFromScreen(uint32_t index, double value, Gesture gesture);
+    // Ends a drag without a value, when a preset or state replaced what it was setting [main].
+    void endGesture(uint32_t index);
 
     // Ask the host to call the screen's render soon (any thread). Coalesced: one request until the next render.
     void screenChanged();
@@ -119,6 +124,12 @@ class PluginBase
     virtual void onHostGesture(uint32_t index) {}
     // Called after a state of an older version was read, to convert its values. [main]
     virtual void upgradeState(uint8_t fromVersion, double* values) {}
+    // A preset or a state is about to set every parameter. [main]
+    virtual void onReplaceAll() {}
+    // One more number to save with the parameters; 0 for none. Versions that do not know it skip it. [main]
+    virtual uint64_t stateNote() const { return 0; }
+    // A state was read, with its note or 0. [main]
+    virtual void onStateLoaded(uint64_t note) {}
 
     // ---- Helpers for onProcess ----
     // The audio thread already synchronized main-thread edits before
@@ -133,6 +144,7 @@ class PluginBase
 
     // Sets every parameter at once, e.g. from a bundled preset [main]. Values are clamped to their ranges.
     void setAllFromMain(const double* values);
+    double clamp(uint32_t index, double value) const;
 
     const clap_host_t* host_;
     const clap_host_params_t* hostParams_ = nullptr;
@@ -151,7 +163,7 @@ class PluginBase
     bool sendQueuedEdits(const clap_output_events_t* out, const clap_input_events_t* in, uint32_t r, uint32_t w);
     uint64_t hostRows(const clap_input_events_t* in) const;
     void setFromHost(uint32_t index, double value);
-    double clamp(uint32_t index, double value) const;
+    void askForFlush();
     bool saveState(const clap_ostream_t* stream) const;
     bool loadState(const clap_istream_t* stream);
 

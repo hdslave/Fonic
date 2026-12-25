@@ -20,16 +20,8 @@ constexpr int kModeIntervals[7][7] = {
     {0, 2, 3, 5, 7, 8, 10}, // Aeolian
     {0, 1, 3, 5, 6, 8, 10}  // Locrian
 };
-inline const char* const* keyNames()
-{
-    static const char* const n[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-    return n;
-}
-inline const char* const* modeNames()
-{
-    static const char* const n[] = {"Ionian", "Dorian", "Phrygian", "Lydian", "Mixolydian", "Aeolian", "Locrian"};
-    return n;
-}
+inline constexpr const char* kKeyNames[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+inline constexpr const char* kModeNames[] = {"Ionian", "Dorian", "Phrygian", "Lydian", "Mixolydian", "Aeolian", "Locrian"};
 
 inline double snapFrequency(double frequency, int key, int mode, int degreeMask)
 {

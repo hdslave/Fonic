@@ -25,9 +25,12 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <new>
 
 #if defined(__SSE__) || defined(_M_X64) || defined(_M_IX86)
@@ -59,7 +62,8 @@ double rAttack(double x) { return x <= 0.0 ? 0.0 : x * std::pow(10.0, (12.0 * x 
 double rDecay(double x) { return std::pow(10.0, 3.0 * x + 1.0); }             // 10 ms .. 10 s
 double rQ(double x) { return 0.1 * std::pow(100000.0, x); }
 double rNoiseDecay(double x) { return 6.6667 + (10000.0 - 6.6667) * std::pow(x, 1.0 / 0.3); }
-double rLevel(double x) { return x <= 0.0 ? -60.0 : std::min(10.0, 60.0 * x - 49.0 - 1.0 / x); } // dB
+// The curve falls without limit towards zero. -60 dB is silence, also for a value just above zero.
+double rLevel(double x) { return x <= 0.0 ? -60.0 : std::clamp(60.0 * x - 49.0 - 1.0 / x, -60.0, 10.0); } // dB
 
 // Audio-thread mapping: same curves in float via exp2/log2 identities (~1e-4 relative
 // moves a frequency by <0.2 cents; the double r* above remain for value-to-text).
@@ -70,20 +74,23 @@ float rQF(float x) { return 0.1f * std::exp2 (x * 16.60964047f); }              
 float rRateF(float x) { return x <= 0.0f ? 0.0f : 20000.0f * std::exp2 (std::log2 (x) * (1.0f / 0.3f)); }
 float rNoiseDecayF(float x) { return x <= 0.0f ? 6.6667f : 6.6667f + (10000.0f - 6.6667f) * std::exp2 (std::log2 (x) * (1.0f / 0.3f)); }
 
-template <double (*F)(double)> void hzText(double v, char* o, uint32_t n)
+// The larger unit starts where the smaller one would round up to 1000.0.
+void showHz(double f, char* o, uint32_t n)
 {
-    const double f = F(v);
-    f >= 1000.0 ? std::snprintf(o, n, "%.2f kHz", f / 1000.0) : std::snprintf(o, n, "%.1f Hz", f);
+    f >= 999.95 ? std::snprintf(o, n, "%.2f kHz", f / 1000.0) : std::snprintf(o, n, "%.1f Hz", f);
 }
-template <double (*F)(double)> void msText(double v, char* o, uint32_t n)
+void showMs(double t, char* o, uint32_t n)
 {
-    const double t = F(v);
-    t >= 1000.0 ? std::snprintf(o, n, "%.2f s", t / 1000.0) : std::snprintf(o, n, "%.1f ms", t);
+    t >= 999.95 ? std::snprintf(o, n, "%.2f s", t / 1000.0) : std::snprintf(o, n, "%.1f ms", t);
 }
-template <double (*F)(double)> void stText(double v, char* o, uint32_t n) { std::snprintf(o, n, "%+.1f st", F(v)); }
+double noMinusZero(double x) { return std::fabs(x) < 0.05 ? 0.0 : x; } // for one decimal
+void showSigned(double x, const char* unit, char* o, uint32_t n) { std::snprintf(o, n, "%+.1f %s", noMinusZero(x), unit); }
+template <double (*F)(double)> void hzText(double v, char* o, uint32_t n) { showHz(F(v), o, n); }
+template <double (*F)(double)> void msText(double v, char* o, uint32_t n) { showMs(F(v), o, n); }
+template <double (*F)(double)> void stText(double v, char* o, uint32_t n) { showSigned(F(v), "st", o, n); }
 template <double (*F)(double)> void plainText(double v, char* o, uint32_t n) { std::snprintf(o, n, "%.2f", F(v)); }
-template <double (*F)(double)> void dbText(double v, char* o, uint32_t n) { std::snprintf(o, n, "%.1f dB", F(v)); }
-void dbLinText(double v, char* o, uint32_t n) { std::snprintf(o, n, "%+.1f dB", v); }
+template <double (*F)(double)> void dbText(double v, char* o, uint32_t n) { std::snprintf(o, n, "%.1f dB", noMinusZero(F(v))); }
+void dbLinText(double v, char* o, uint32_t n) { showSigned(v, "dB", o, n); }
 void pctText(double v, char* o, uint32_t n) { std::snprintf(o, n, "%.0f %%", v * 100.0); }
 void panText(double v, char* o, uint32_t n)
 {
@@ -91,25 +98,17 @@ void panText(double v, char* o, uint32_t n)
 }
 void velText(double v, char* o, uint32_t n) { std::snprintf(o, n, "%.0f %%", v * 100.0); }
 void morphText(double v, char* o, uint32_t n) { std::snprintf(o, n, "%.2f", v); }
-void shapeText(double v, char* o, uint32_t n)
+// Choices by name. The value is a whole number within the names (PluginBase::valueText).
+struct Shapes { static constexpr const char* names[] = {"Decaying", "Sine", "Random"}; };
+struct Envelopes { static constexpr const char* names[] = {"Exponential", "Linear", "Clap"}; };
+struct Modes { static constexpr const char* names[] = {"Lowpass", "Bandpass", "Highpass"}; };
+struct OffOn { static constexpr const char* names[] = {"Off", "On"}; };
+struct Keys { static constexpr const char* const (&names)[12] = kKeyNames; };
+struct Scales { static constexpr const char* const (&names)[7] = kModeNames; };
+template <class List> void nameText(double v, char* o, uint32_t n)
 {
-    static const char* const names[] = {"Decaying", "Sine", "Random"};
-    std::snprintf(o, n, "%s", names[static_cast<int>(std::lround(v)) % 3]);
+    std::snprintf(o, n, "%s", List::names[std::lround(v)]);
 }
-void envText(double v, char* o, uint32_t n)
-{
-    static const char* const names[] = {"Exponential", "Linear", "Clap"};
-    std::snprintf(o, n, "%s", names[static_cast<int>(std::lround(v)) % 3]);
-}
-void onOffText(double v, char* o, uint32_t n) { std::snprintf(o, n, "%s", v < 0.5 ? "Off" : "On"); }
-void modeText(double v, char* o, uint32_t n)
-{
-    static const char* const names[] = {"Lowpass", "Bandpass", "Highpass"};
-    std::snprintf(o, n, "%s", names[static_cast<int>(std::lround(v)) % 3]);
-}
-
-void keyText(double v, char* o, uint32_t n) { std::snprintf(o, n, "%s", keyNames()[(int) std::lround(v) % 12]); }
-void scaleText(double v, char* o, uint32_t n) { std::snprintf(o, n, "%s", modeNames()[(int) std::lround(v) % 7]); }
 void degText(double v, char* o, uint32_t n)
 {
     char bits[8] = {};
@@ -118,44 +117,166 @@ void degText(double v, char* o, uint32_t n)
     std::snprintf(o, n, "%s", bits);
 }
 
+// ---- What the user typed: every text above reads back as the value it shows ------------------------------------------
+bool same(const char* a, const char* b) // ignoring case, and spaces around a
+{
+    while (*a == ' ') ++a;
+    for (; *b; ++a, ++b)
+        if (std::tolower((unsigned char) *a) != std::tolower((unsigned char) *b))
+            return false;
+    while (*a == ' ') ++a;
+    return ! *a;
+}
+
+// A number with one of these units, or none. A unit in thousands (kHz, s) multiplies.
+using Units = std::initializer_list<const char*>;
+bool readNumber(const char* s, double& number, Units units, Units thousands = {})
+{
+    char* end = nullptr;
+    number = std::strtod(s, &end);
+    if (end == s || ! std::isfinite(number))
+        return false;
+    if (same(end, ""))
+        return true;
+    for (const char* unit : units)
+        if (same(end, unit))
+            return true;
+    for (const char* unit : thousands)
+        if (same(end, unit))
+        {
+            number *= 1000.0;
+            return true;
+        }
+    return false;
+}
+
+// The stored value whose rising curve F reaches the target.
+template <double (*F)(double)> double stored(double target)
+{
+    if (target <= F(0.0)) return 0.0;
+    if (target >= F(1.0)) return 1.0;
+    double lo = 0.0, hi = 1.0;
+    for (int i = 0; i < 60; ++i)
+    {
+        const double mid = 0.5 * (lo + hi);
+        (F(mid) < target ? lo : hi) = mid;
+    }
+    return hi;
+}
+
+template <double (*F)(double)> bool curveFrom(const char* s, double* v, Units units, Units thousands = {})
+{
+    double number;
+    if (! readNumber(s, number, units, thousands))
+        return false;
+    *v = stored<F>(number);
+    return true;
+}
+bool scaledFrom(const char* s, double* v, Units units, double scale = 1.0)
+{
+    double number;
+    if (! readNumber(s, number, units))
+        return false;
+    *v = number * scale;
+    return true;
+}
+template <double (*F)(double)> bool hzFrom(const char* s, double* v) { return curveFrom<F>(s, v, {"hz"}, {"khz", "k"}); }
+template <double (*F)(double)> bool msFrom(const char* s, double* v) { return curveFrom<F>(s, v, {"ms"}, {"s"}); }
+bool amountFrom(const char* s, double* v) { return curveFrom<rModAmt>(s, v, {"st"}); }
+bool qFrom(const char* s, double* v) { return curveFrom<rQ>(s, v, {}); }
+bool levelFrom(const char* s, double* v) { return curveFrom<rLevel>(s, v, {"db"}); }
+bool numberFrom(const char* s, double* v) { return scaledFrom(s, v, {}); }
+bool dbFrom(const char* s, double* v) { return scaledFrom(s, v, {"db"}); }
+bool pctFrom(const char* s, double* v) { return scaledFrom(s, v, {"%"}, 0.01); }
+bool rateFrom(const char* s, double* v) // a time or a frequency by shape, on one curve
+{
+    if (same(s, "hold"))
+    {
+        *v = 0.0;
+        return true;
+    }
+    // A zero with a unit is the shortest time or the slowest movement, not none at all.
+    const bool read = curveFrom<rRate>(s, v, {"ms", "hz"}, {"s", "khz", "k"});
+    *v = std::max(*v, 0.001);
+    return read;
+}
+bool panFrom(const char* s, double* v)
+{
+    while (*s == ' ') ++s;
+    const int side = std::tolower((unsigned char) *s);
+    if (same(s, "c"))
+    {
+        *v = 0.0;
+        return true;
+    }
+    return scaledFrom(side == 'l' || side == 'r' ? s + 1 : s, v, {"%"}, side == 'l' ? -0.01 : 0.01);
+}
+template <class List> bool nameFrom(const char* s, double* v)
+{
+    int i = 0;
+    for (const char* name : List::names)
+    {
+        if (same(s, name))
+        {
+            *v = i;
+            return true;
+        }
+        ++i;
+    }
+    return numberFrom(s, v);
+}
+bool degFrom(const char* s, double* v) // the degrees that are in, such as 1-3-5--
+{
+    if (same(s, ""))
+        return false;
+    int mask = 0;
+    for (; *s; ++s)
+        if (*s >= '1' && *s <= '7')
+            mask |= 1 << (*s - '1');
+        else if (*s != '-' && *s != ' ')
+            return false;
+    *v = mask;
+    return true;
+}
+
 constexpr uint32_t kAuto = CLAP_PARAM_IS_AUTOMATABLE;
 constexpr uint32_t kEnum = kAuto | CLAP_PARAM_IS_STEPPED | CLAP_PARAM_IS_ENUM;
 
 // Defaults are the JUCE plug-in's, expressed as stored 0..1 values. Ids are the parameter order: never change them.
 const ParamInfo kParams[kParamCount] = {
-    {kOscWave, "OSC Waveform", 0, 2, 0, kAuto, morphText, nullptr},
-    {kOscFreq, "OSC Freq", 0, 1, 0.5, kAuto, hzText<rFreq>, nullptr},
-    {kPitchModShape, "Pitch Mod Shape", 0, 2, 0, kEnum, shapeText, nullptr},
-    {kPitchModAmt, "Pitch Mod Amount", 0, 1, 0.5, kAuto, stText<rModAmt>, nullptr},
-    {kPitchModRate, "Pitch Mod Rate", 0, 1, 0.2979512, kAuto, plainText<rRate>, nullptr},
-    {kOscAttack, "OSC Attack", 0, 1, 0, kAuto, msText<rAttack>, nullptr},
-    {kOscDecay, "OSC Decay", 0, 1, 0.5, kAuto, msText<rDecay>, nullptr},
-    {kNoiseFiltMode, "Filter Mode", 0, 2, 0, kEnum, modeText, nullptr},
-    {kNoiseFiltFreq, "Filter Freq", 0, 1, 1, kAuto, hzText<rFreq>, nullptr},
-    {kNoiseQ, "Filter Q", 0, 1, 0.1698962, kAuto, plainText<rQ>, nullptr},
-    {kNoiseEnvShape, "Noise Env Shape", 0, 2, 0, kEnum, envText, nullptr},
-    {kNoiseAttack, "Noise Attack", 0, 1, 0, kAuto, msText<rAttack>, nullptr},
-    {kNoiseDecay, "Noise Decay", 0, 1, 0.3526239, kAuto, msText<rNoiseDecay>, nullptr},
-    {kNoiseStereo, "Noise Stereo", 0, 1, 0, kEnum, onOffText, nullptr},
-    {kMix, "Mix", 0, 1, 0.5, kAuto, pctText, nullptr},
-    {kEqFreq, "EQ Freq", 0, 1, 0.5, kAuto, hzText<rFreq>, nullptr},
-    {kEqGain, "EQ Gain", -40, 40, 0, kAuto, dbLinText, nullptr},
-    {kDistort, "Distort", 0, 1, 0, kAuto, pctText, nullptr},
-    {kLevel, "Level", 0, 1, 0.8365888, kAuto, dbText<rLevel>, nullptr},
-    {kPan, "Pan", -1, 1, 0, kAuto, panText, nullptr},
-    {kVelOsc, "Vel > OSC", 0, 2, 0, kAuto, velText, nullptr},
-    {kVelNoise, "Vel > Noise", 0, 2, 0, kAuto, velText, nullptr},
-    {kVelMod, "Vel > Mod", 0, 2, 0, kAuto, velText, nullptr},
-    {kSnapKey, "Snap Key", 0, 11, 0, kEnum, keyText, nullptr},
-    {kSnapMode, "Snap Scale", 0, 6, 0, kEnum, scaleText, nullptr},
-    {kSnapOsc, "Pitch Snap OSC", 0, 1, 0, kEnum, onOffText, nullptr},
-    {kSnapOscDeg, "OSC Snap Degrees", 0, 127, 127, kEnum, degText, nullptr},
-    {kSnapNoise, "Pitch Snap Noise", 0, 1, 0, kEnum, onOffText, nullptr},
-    {kSnapNoiseDeg, "Noise Snap Degrees", 0, 127, 127, kEnum, degText, nullptr},
-    {kSnapOscAtk, "Snap OSC Attack", 0, 1, 0, kEnum, onOffText, nullptr},
-    {kSnapOscDec, "Snap OSC Decay", 0, 1, 0, kEnum, onOffText, nullptr},
-    {kSnapNoiseAtk, "Snap Noise Attack", 0, 1, 0, kEnum, onOffText, nullptr},
-    {kSnapNoiseDec, "Snap Noise Decay", 0, 1, 0, kEnum, onOffText, nullptr},
+    {kOscWave, "OSC Waveform", 0, 2, 0, kAuto, morphText, numberFrom},
+    {kOscFreq, "OSC Freq", 0, 1, 0.5, kAuto, hzText<rFreq>, hzFrom<rFreq>},
+    {kPitchModShape, "Pitch Mod Shape", 0, 2, 0, kEnum, nameText<Shapes>, nameFrom<Shapes>},
+    {kPitchModAmt, "Pitch Mod Amount", 0, 1, 0.5, kAuto, stText<rModAmt>, amountFrom},
+    {kPitchModRate, "Pitch Mod Rate", 0, 1, 0.2979512, kAuto, msText<rRate>, rateFrom},
+    {kOscAttack, "OSC Attack", 0, 1, 0, kAuto, msText<rAttack>, msFrom<rAttack>},
+    {kOscDecay, "OSC Decay", 0, 1, 0.5, kAuto, msText<rDecay>, msFrom<rDecay>},
+    {kNoiseFiltMode, "Filter Mode", 0, 2, 0, kEnum, nameText<Modes>, nameFrom<Modes>},
+    {kNoiseFiltFreq, "Filter Freq", 0, 1, 1, kAuto, hzText<rFreq>, hzFrom<rFreq>},
+    {kNoiseQ, "Filter Q", 0, 1, 0.1698962, kAuto, plainText<rQ>, qFrom},
+    {kNoiseEnvShape, "Noise Env Shape", 0, 2, 0, kEnum, nameText<Envelopes>, nameFrom<Envelopes>},
+    {kNoiseAttack, "Noise Attack", 0, 1, 0, kAuto, msText<rAttack>, msFrom<rAttack>},
+    {kNoiseDecay, "Noise Decay", 0, 1, 0.3526239, kAuto, msText<rNoiseDecay>, msFrom<rNoiseDecay>},
+    {kNoiseStereo, "Noise Stereo", 0, 1, 0, kEnum, nameText<OffOn>, nameFrom<OffOn>},
+    {kMix, "Mix", 0, 1, 0.5, kAuto, pctText, pctFrom},
+    {kEqFreq, "EQ Freq", 0, 1, 0.5, kAuto, hzText<rFreq>, hzFrom<rFreq>},
+    {kEqGain, "EQ Gain", -40, 40, 0, kAuto, dbLinText, dbFrom},
+    {kDistort, "Distort", 0, 1, 0, kAuto, pctText, pctFrom},
+    {kLevel, "Level", 0, 1, 0.8365888, kAuto, dbText<rLevel>, levelFrom},
+    {kPan, "Pan", -1, 1, 0, kAuto, panText, panFrom},
+    {kVelOsc, "Vel > OSC", 0, 2, 0, kAuto, velText, pctFrom},
+    {kVelNoise, "Vel > Noise", 0, 2, 0, kAuto, velText, pctFrom},
+    {kVelMod, "Vel > Mod", 0, 2, 0, kAuto, velText, pctFrom},
+    {kSnapKey, "Snap Key", 0, 11, 0, kEnum, nameText<Keys>, nameFrom<Keys>},
+    {kSnapMode, "Snap Scale", 0, 6, 0, kEnum, nameText<Scales>, nameFrom<Scales>},
+    {kSnapOsc, "Pitch Snap OSC", 0, 1, 0, kEnum, nameText<OffOn>, nameFrom<OffOn>},
+    {kSnapOscDeg, "OSC Snap Degrees", 0, 127, 127, kEnum, degText, degFrom},
+    {kSnapNoise, "Pitch Snap Noise", 0, 1, 0, kEnum, nameText<OffOn>, nameFrom<OffOn>},
+    {kSnapNoiseDeg, "Noise Snap Degrees", 0, 127, 127, kEnum, degText, degFrom},
+    {kSnapOscAtk, "Snap OSC Attack", 0, 1, 0, kEnum, nameText<OffOn>, nameFrom<OffOn>},
+    {kSnapOscDec, "Snap OSC Decay", 0, 1, 0, kEnum, nameText<OffOn>, nameFrom<OffOn>},
+    {kSnapNoiseAtk, "Snap Noise Attack", 0, 1, 0, kEnum, nameText<OffOn>, nameFrom<OffOn>},
+    {kSnapNoiseDec, "Snap Noise Decay", 0, 1, 0, kEnum, nameText<OffOn>, nameFrom<OffOn>},
 };
 static_assert(sizeof(kParams) / sizeof(kParams[0]) == kParamCount, "parameter table out of step with the enum");
 
@@ -204,8 +325,10 @@ class FonicScreen
     uint32_t paint(tpl::Canvas& c, bool full, sixteen_screen_rect_t* dirty, uint32_t maxDirty);
     bool touch(int32_t phase, int32_t x, int32_t y);
     bool selectorTurn(int32_t delta);
-    // An encoder was turned on the host's page (any thread): the focus tab moves to that parameter's section.
+    // An encoder was turned on the host's page (any thread): the lit tab follows that page.
     void followParam(uint32_t index);
+    // A preset or state set every parameter: the finger no longer holds the control it was dragging. [main]
+    void cancelDrag();
 
     static const sixteen_plugin_screen_t kVersion2;
     static const sixteen_plugin_screen_v1_t kVersion1;
@@ -279,7 +402,7 @@ class FonicScreen
     bool valid_ = false; // false: the canvas holds nothing of ours yet
     bool browse_ = false;
     int popup_ = 0; // 0 none, 1 key, 2 scale, 3 osc snap, 4 noise snap
-    uint32_t page_ = 0; // the section the encoders are on
+    uint32_t page_ = 0; // the encoders' page: a section, or one of the two snap pages, which light no tab
     std::atomic<uint32_t> hostPage_{0}, hostPageSerial_{0};
     uint32_t hostPageSeen_ = 0;
     int drag_ = -1; // the control being dragged
@@ -318,6 +441,21 @@ class Fonic final : public tpl::PluginBase
   public:
     explicit Fonic(const clap_host_t* host) : PluginBase(host, kDef), screen_(*this) {}
 
+    // The voice limits the pitch modulation by its shape: 48 st for Sine and Random, 2 kHz for Sine. The rate is a
+    // decay time for Decaying and a frequency for the other two. At zero the pitch stays where the hit put it.
+    void valueText(uint32_t index, double v, char* out, uint32_t size) const override
+    {
+        const int shape = (int) value(kPitchModShape);
+        if (index == kPitchModRate && clamp(index, v) <= 0.0)
+            std::snprintf(out, size, "Hold");
+        else if (index == kPitchModAmt && shape != 0)
+            showSigned(std::clamp(rModAmt(clamp(index, v)), -48.0, 48.0), "st", out, size);
+        else if (index == kPitchModRate && shape != 0)
+            showHz(std::min(rRate(clamp(index, v)), shape == 1 ? 2000.0 : 20000.0), out, size);
+        else
+            PluginBase::valueText(index, v, out, size);
+    }
+
     FonicScreen& screen() { return screen_; }
     int currentPreset() const { return preset_; }
     double bpm() const { return bpm_.load(std::memory_order_relaxed); }
@@ -332,7 +470,7 @@ class Fonic final : public tpl::PluginBase
             {
                 double vals[kParamCount];
                 for (uint32_t j = 0; j < kParamCount; ++j)
-                    vals[j] = j < 23 ? kPresets[i].values[j] : kParams[j].def; // presets predate the snap parameters
+                    vals[j] = j < kPresetValues ? kPresets[i].values[j] : kParams[j].def; // a preset sounds as made: no snap
                 setAllFromMain(vals);
                 preset_ = (int) i;
                 if (hostParams_)
@@ -347,6 +485,26 @@ class Fonic final : public tpl::PluginBase
     }
 
   protected:
+    void onReplaceAll() override { screen_.cancelDrag(); }
+
+    // The name on the screen belongs to the state. An unedited preset is known by its values; keep the key's hash with
+    // an edited one, so that its name returns with the project too.
+    uint64_t stateNote() const override
+    {
+        return preset_ >= 0 && presetByValues() != preset_ ? keyHash(kPresets[preset_].key) : 0;
+    }
+
+    void onStateLoaded(uint64_t note) override
+    {
+        preset_ = presetByValues();
+        for (uint32_t i = 0; note && i < kPresetCount; ++i)
+            if (keyHash(kPresets[i].key) == note)
+            {
+                preset_ = (int) i;
+                break;
+            }
+    }
+
     bool onActivate(double sampleRate) override
     {
         voice_.prepare(sampleRate);
@@ -396,6 +554,27 @@ class Fonic final : public tpl::PluginBase
     }
 
   private:
+    static uint64_t keyHash(const char* key) // FNV-1a
+    {
+        uint64_t h = 14695981039346656037ull;
+        for (; *key; ++key)
+            h = (h ^ (unsigned char) *key) * 1099511628211ull;
+        return h;
+    }
+
+    int presetByValues() const
+    {
+        for (uint32_t i = 0; i < kPresetCount; ++i)
+        {
+            uint32_t j = 0;
+            while (j < kPresetValues && value(j) == clamp(j, kPresets[i].values[j]))
+                ++j;
+            if (j == kPresetValues)
+                return (int) i;
+        }
+        return -1;
+    }
+
     void updateTempo(const clap_event_transport_t& t)
     {
         if ((t.flags & CLAP_TRANSPORT_HAS_TEMPO) && t.tempo > 0.0 && std::isfinite(t.tempo))
@@ -653,14 +832,6 @@ class Fonic final : public tpl::PluginBase
 // what it showed and repainted alone, clipped to its own rectangle, which is then reported as dirty (SPEC 9).
 namespace
 {
-void text(char* out, uint32_t size, const tpl::ParamInfo& p, double v)
-{
-    if (p.toText)
-        p.toText(v, out, size);
-    else
-        std::snprintf(out, size, "%g", v);
-}
-
 bool stepped(const tpl::ParamInfo& p) { return (p.flags & CLAP_PARAM_IS_STEPPED) != 0; }
 
 double normOf(const tpl::ParamInfo& p, double v)
@@ -669,16 +840,18 @@ double normOf(const tpl::ParamInfo& p, double v)
     return span > 0 ? std::min(1.0, std::max(0.0, (v - p.min) / span)) : 0.0;
 }
 
-// The section (= remote-controls page) a parameter belongs to; the enum order groups them.
-int sectionOf(clap_id id)
+// The remote-controls page that holds a parameter.
+uint32_t pageOf(clap_id id)
 {
-    if (id == kSnapKey || id == kSnapMode)
-        return 0;
-    if (id == kSnapOsc || id == kSnapOscDeg || id == kSnapOscAtk || id == kSnapOscDec)
-        return 1;
-    if (id == kSnapNoise || id == kSnapNoiseDeg || id == kSnapNoiseAtk || id == kSnapNoiseDec)
-        return 2;
-    return id <= kOscDecay ? 1 : id <= kNoiseStereo ? 2 : id <= kPan ? 0 : 3;
+    uint32_t page = 0;
+    for (const auto& p : kPages)
+    {
+        for (clap_id slot : p.params)
+            if (slot == id)
+                return page;
+        ++page;
+    }
+    return 0;
 }
 
 tpl::Rect grow(const tpl::Rect& r, int dx, int dy) { return {r.x - dx, r.y - dy, r.w + 2 * dx, r.h + 2 * dy}; }
@@ -746,8 +919,8 @@ void FonicScreen::layout()
 
     {
         presetBtn_ = {88, 5, 104, 22};
-        add(kSnapKey, kDropdown, {9, 34, 66, 21}, "KEY", kColOut, 1);
-        add(kSnapMode, kDropdown, {78, 34, 113, 21}, "SCALE", kColOut, 2);
+        add(kSnapKey, kDropdown, {9, 34, 60, 21}, "KEY", kColOut, 1);
+        add(kSnapMode, kDropdown, {71, 34, 120, 21}, "SCALE", kColOut, 2);
         add(kMix, kHSlider, {12, 74, 175, 16}, "MIX", kColOut);
         add(kEqFreq, kHSlider, {12, 106, 175, 16}, "EQ FREQ", kColOut);
         knobAt(kDistort, 51, 154, 17, "DISTORT", kColOut);
@@ -828,7 +1001,7 @@ void FonicScreen::close()
 
 void FonicScreen::followParam(uint32_t index)
 {
-    hostPage_.store(sectionOf(index), std::memory_order_relaxed);
+    hostPage_.store(pageOf(index), std::memory_order_relaxed);
     hostPageSerial_.fetch_add(1, std::memory_order_release);
     m_.screenChanged();
 }
@@ -860,6 +1033,15 @@ void FonicScreen::endDrag()
     const clap_id id = ctl_[drag_].id;
     drag_ = -1;
     m_.editFromScreen(id, m_.value(id), tpl::PluginBase::Gesture::End);
+}
+
+void FonicScreen::cancelDrag()
+{
+    if (drag_ < 0)
+        return;
+    const clap_id id = ctl_[drag_].id;
+    drag_ = -1;
+    m_.endGesture(id);
 }
 
 bool FonicScreen::differs(int panel, const View& a, const View& b) const
@@ -973,21 +1155,19 @@ namespace
 {
 // What a control shows. With a snap on, the display is the quantized value the voice really uses, not the raw knob
 // position: the jump you hear is the jump you see.
-void displayText(const tpl::PluginBase& m, char* out, uint32_t n, clap_id id, const tpl::ParamInfo& p, double value, double bpm)
+void displayText(const tpl::PluginBase& m, char* out, uint32_t n, clap_id id, double value, double bpm)
 {
     auto shown = [&](double (*range)(double), clap_id ena) {
         if (m.value(ena) < 0.5)
             return false;
-        const double ms = snapTime(range(value), bpm);
-        ms >= 1000.0 ? std::snprintf(out, n, "%.2f s", ms / 1000.0) : std::snprintf(out, n, "%.1f ms", ms);
+        showMs(snapTime(range(value), bpm), out, n);
         return true;
     };
     auto shownHz = [&](clap_id ena, clap_id mask) {
         if (m.value(ena) < 0.5)
             return false;
-        const double hz = snapFrequency(20.0 * std::pow(1000.0, value), (int) std::lround(m.value(kSnapKey)),
-                                        (int) std::lround(m.value(kSnapMode)), (int) std::lround(m.value(mask)));
-        hz >= 1000.0 ? std::snprintf(out, n, "%.2f kHz", hz / 1000.0) : std::snprintf(out, n, "%.1f Hz", hz);
+        showHz(snapFrequency(rFreq(value), (int) std::lround(m.value(kSnapKey)), (int) std::lround(m.value(kSnapMode)),
+                             (int) std::lround(m.value(mask))), out, n);
         return true;
     };
     if (id == kOscAttack && shown(rAttack, kSnapOscAtk))
@@ -1002,7 +1182,7 @@ void displayText(const tpl::PluginBase& m, char* out, uint32_t n, clap_id id, co
         return;
     if (id == kNoiseFiltFreq && shownHz(kSnapNoise, kSnapNoiseDeg))
         return;
-    text(out, n, p, value);
+    m.valueText(id, value, out, n);
 }
 } // namespace
 
@@ -1046,7 +1226,7 @@ void FonicScreen::draw(tpl::Canvas& c, int panel, const View& v)
         const double value = v.v[k.id];
         const int cx = k.r.x+k.r.w/2;
         char val[32];
-        displayText(m_, val, sizeof val, k.id, p, value, v.bpm);
+        displayText(m_, val, sizeof val, k.id, value, v.bpm);
         switch (k.kind)
         {
         case kKnob:
@@ -1087,7 +1267,7 @@ void FonicScreen::draw(tpl::Canvas& c, int panel, const View& v)
             if (k.step >= 3)
             {
                 const auto mask = k.step == 3 ? kSnapOscDeg : kSnapNoiseDeg;
-                text(val, sizeof val, m_.param(mask), v.v[mask]);
+                m_.valueText(mask, v.v[mask], val, sizeof val);
                 field(c,k.r,k.label,value < 0.5 ? "OFF" : val,value >= 0.5);
             }
             else field(c,k.r,k.label,val);
@@ -1160,12 +1340,12 @@ void FonicScreen::drawPopup(tpl::Canvas& c, const View& v)
         bool on = false;
         if (popup_ == 1)
         {
-            std::snprintf(label, sizeof label, "%s", keyNames()[i]);
+            std::snprintf(label, sizeof label, "%s", kKeyNames[i]);
             on = (int) std::lround(v.v[kSnapKey]) == i;
         }
         else if (popup_ == 2)
         {
-            std::snprintf(label, sizeof label, "%s", modeNames()[i]);
+            std::snprintf(label, sizeof label, "%s", kModeNames[i]);
             on = (int) std::lround(v.v[kSnapMode]) == i;
         }
         else
@@ -1241,8 +1421,11 @@ bool FonicScreen::touchPopup(int32_t x, int32_t y)
                     popup_ = 0;
                 else
                 {
+                    // Tapping a degree while snap is off turns snap on with that degree in.
+                    const int bit = 1 << (i - 2), old = (int) std::lround(m_.value(mask));
+                    const int degrees = m_.value(ena) < 0.5 ? old | bit : old ^ bit;
                     m_.editFromScreen(ena, 1.0, G::Single);
-                    m_.editFromScreen(mask, (double) ((int) std::lround(m_.value(mask)) ^ (1 << (i - 2))), G::Single);
+                    m_.editFromScreen(mask, degrees, G::Single);
                 }
             }
             m_.screenChanged();
@@ -1290,6 +1473,8 @@ bool FonicScreen::touch(int32_t phase, int32_t x, int32_t y)
     // parameter until the finger lifts, even if it leaves the control; it is one gesture, so the host records one move
     // (SPEC 6).
     using G = tpl::PluginBase::Gesture;
+    if (phase == SIXTEEN_TOUCH_DOWN)
+        endDrag(); // the lift of the last drag never came
     if (popup_)
     {
         if (phase == SIXTEEN_TOUCH_DOWN)
@@ -1382,21 +1567,26 @@ bool FonicScreen::selectorTurn(int32_t delta)
     // The big knob steps through the sections, or through the presets while the browser is open.
     if (! delta || popup_)
         return false;
-    const int dir = delta > 0 ? 1 : -1;
+    delta = std::clamp(delta, -(int32_t) kPresetCount, (int32_t) kPresetCount);
     if (browse_)
     {
         const auto& cat = cats_[bcat_];
-        int idx = m_.currentPreset();
-        if (idx < cat.start || idx >= cat.start + cat.count)
-            idx = cat.start + btop_;
+        const int current = m_.currentPreset();
+        int idx = current;
+        if (idx < cat.start || idx >= cat.start + cat.count) // the first detent lands on the first row in view
+            idx = cat.start + btop_ + delta - (delta > 0 ? 1 : -1);
         else
-            idx = std::clamp(idx + dir, 0, (int) kPresetCount - 1);
+            idx += delta;
+        idx = std::clamp(idx, 0, (int) kPresetCount - 1);
         showPreset(idx);
-        m_.loadPreset(kPresets[idx].key);
         m_.screenChanged();
+        if (idx == current)
+            return true; // at either end: loading it again would undo the edits made since
+        m_.loadPreset(kPresets[idx].key);
         return true;
     }
-    const int next = std::min(kSections - 1, std::max(0, (int) page_ + dir));
+    const int from = std::min((int) page_, delta < 0 ? kSections : kSections - 1); // the snap pages follow the last section
+    const int next = std::clamp(from + delta, 0, kSections - 1);
     if (next == (int) page_)
         return false;
     selectPage((uint32_t) next);

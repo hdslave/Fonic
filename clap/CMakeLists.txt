@@ -87,6 +87,15 @@ endif()
 
 add_test(NAME fonic_snaptest COMMAND fonic_snaptest)
 
+# What the host and the player see: value text, preset names, the browser, gestures, the snap menu, the lit tab.
+add_executable(fonic_host test/host.cpp ${FONIC_SOURCES})
+target_include_directories(fonic_host SYSTEM PRIVATE "${CLAP_INCLUDE_DIR}")
+target_include_directories(fonic_host PRIVATE "${SP16PLUGINS_INCLUDE_DIR}" ../Source src)
+if(NOT WIN32)
+  target_link_libraries(fonic_host PRIVATE m)
+endif()
+add_test(NAME fonic_host COMMAND fonic_host)
+
 add_executable(fonic_voice test/voice.cpp)
 target_include_directories(fonic_voice PRIVATE ../Source)
 add_test(NAME fonic_voice COMMAND fonic_voice)

@@ -126,7 +126,8 @@ public:
 
         // All three velocity routes use the same distance from full scale.
         // Round the scaled velocity before subtraction on FMA targets.
-        const float scaled = clampLocal (velocity, 0.0f, 1.0f) * 127.0f;
+        // A velocity that is not a number counts as zero.
+        const float scaled = (velocity > 0.0f ? (velocity < 1.0f ? velocity : 1.0f) : 0.0f) * 127.0f;
         const float inverse = (127.0f - scaled) / 63.0f;
         oscVelGain = velocityGain (inverse, params.velOsc);
         noiseVelGain = params.velOsc == params.velNoise ? oscVelGain : velocityGain (inverse, params.velNoise);
@@ -143,7 +144,7 @@ public:
         sFreq = params.oscFreqHz;
         sWave = params.oscWave;
         sFiltMode = params.noiseFiltMode;
-        sModAmt = params.pitchModAmt;
+        sModAmt = effectiveModAmount();
         sModRate = effectiveModRate();
         sCutoff = params.noiseFiltFreq;
         sQ = params.noiseQ;
@@ -184,7 +185,6 @@ public:
             if (firstTick)
             {
                 prepareControlBlock();
-                levelFrom = levelGain;
                 firstTick = false;
             }
             const int rendered = renderBlock (outL, outR, numSamples);
@@ -230,7 +230,7 @@ public:
         sFreq = params.oscFreqHz;
         sWave = params.oscWave;
         sFiltMode = params.noiseFiltMode;
-        sModAmt = params.pitchModAmt;
+        sModAmt = effectiveModAmount();
         sModRate = effectiveModRate();
         sCutoff = params.noiseFiltFreq;
         sQ = params.noiseQ;
@@ -356,6 +356,14 @@ private:
         float burstValue = 0.0f;
         double period = 0.0;
         int next = 0, index = 0;
+    };
+
+    enum class DriveMode : uint8_t { dry, light, strong };
+    struct Shaper
+    {
+        float drive = 0.0f, correction = 1.0f;          // strong
+        float gain = 1.0f, limit = 0.0f, bias = 0.0f;   // light
+        DriveMode mode = DriveMode::dry;
     };
 
     static float transposeRatio (int key)
@@ -833,17 +841,24 @@ private:
         }
     }
 
-    // TPT SVF step (float throughout); writes the morphed LP/BP/HP blend.
-    float processNoiseFilter (float in, float& ic1, float& ic2) const
+    // TPT SVF step (float throughout). v1 is the band-pass, v2 the low-pass output.
+    void stepNoiseFilter (float in, float& ic1, float& ic2, float& v1, float& v2) const
     {
         // Accumulate increments rather than subtracting two nearly equal
         // states. This retains the damping of low bass resonances at high Q.
         const float delta = svfA2 * (in - ic2 - svfDamping * ic1);
-        const float v1 = ic1 + delta;
+        v1 = ic1 + delta;
         const float lowDelta = svfG * v1;
-        const float v2 = ic2 + lowDelta;
+        v2 = ic2 + lowDelta;
         ic1 += 2.0f * delta;
         ic2 += 2.0f * lowDelta;
+    }
+
+    // Writes the morphed LP/BP/HP blend.
+    float processNoiseFilter (float in, float& ic1, float& ic2) const
+    {
+        float v1, v2;
+        stepNoiseFilter (in, ic1, ic2, v1, v2);
         // TPT bandpass peaks at gain Q; the k scaling (folded into svfCV1) gives the
         // constant-peak response the power normalization assumes.
         return svfCIn * in + svfCV1 * v1 + svfCV2 * v2;
@@ -874,31 +889,41 @@ private:
         z2 += eqStep * band;
         return in + eqWet * band;
     }
+    // The same step between two designs. g and the damping may move from sample to sample.
+    static float processEq (float in, float& z1, float& z2, float wet, float g, float damping, float a2)
+    {
+        const float delta = a2 * (in - z2 - damping * z1);
+        const float band = z1 + delta;
+        z1 += 2.0f * delta;
+        z2 += 2.0f * g * band;
+        return in + wet * band;
+    }
 
     void updateDistortion (float amount)
     {
         const float distAmount = clampLocal (amount, 0.0f, 1.0f);
         if (distAmount <= 0.01f)
         {
-            driveMode = DriveMode::dry;
+            shaper.mode = DriveMode::dry;
             return;
         }
         const float a3 = distAmount * distAmount * distAmount;
-        distDrive = 170.0f * a3;
-        driveMode = distDrive >= 1.0f ? DriveMode::strong : DriveMode::light;
-        if (driveMode == DriveMode::strong)
-            distOutCorr = (8.0f / 11.0f) + (3.0f / 11.0f) / distDrive;
+        shaper.drive = 170.0f * a3;
+        shaper.mode = shaper.drive >= 1.0f ? DriveMode::strong : DriveMode::light;
+        if (shaper.mode == DriveMode::strong)
+            shaper.correction = (8.0f / 11.0f) + (3.0f / 11.0f) / shaper.drive;
         else
         {
-            distGain = 1.0f - distDrive * (1.0f / 30.0f);
-            distClipLimit = (1.0f + std::sqrt ((distDrive + 3.0f) / distDrive)) * (1.0f / 3.0f);
-            distDcBias = (-2.0f / 27.0f) * distDrive + (-9.0f / 27.0f);
+            shaper.gain = 1.0f - shaper.drive * (1.0f / 30.0f);
+            shaper.limit = (1.0f + std::sqrt ((shaper.drive + 3.0f) / shaper.drive)) * (1.0f / 3.0f);
+            shaper.bias = (-2.0f / 27.0f) * shaper.drive + (-9.0f / 27.0f);
         }
     }
 
-    float applyDistortion (float x) const
+    float applyDistortion (float x) const { return applyDistortion (x, shaper); }
+    static float applyDistortion (float x, const Shaper& s)
     {
-        if (driveMode == DriveMode::dry)
+        if (s.mode == DriveMode::dry)
             return x;
 
         // The original shapes an approximately unity-level oscillator before the
@@ -907,19 +932,19 @@ private:
         constexpr float inputScale = 1.0f / 0.303f;
         constexpr float outputScale = 0.303f;
         const float in = x * inputScale;
-        const float drive = distDrive;
+        const float drive = s.drive;
         float shaped;
 
-        if (driveMode == DriveMode::light)
+        if (s.mode == DriveMode::light)
         {
-            const float xc = clampLocal (in - (1.0f / 3.0f), -distClipLimit, distClipLimit);
-            shaped = (xc * (drive * (std::fabs (xc) - xc * xc) + 1.0f) - distDcBias) * distGain;
+            const float xc = clampLocal (in - (1.0f / 3.0f), -s.limit, s.limit);
+            shaped = (xc * (drive * (std::fabs (xc) - xc * xc) + 1.0f) - s.bias) * s.gain;
         }
         else
         {
             const float xc = clampLocal (in * drive - (1.0f / 3.0f), -1.0f, 1.0f);
             shaped = xc * (std::fabs (xc) - xc * xc + 1.0f) + (11.0f / 27.0f);
-            shaped *= distOutCorr;
+            shaped *= s.correction;
         }
 
         return shaped * outputScale;
@@ -997,10 +1022,34 @@ private:
         panRGain = (float) std::sin (panAngle) * 1.41421356f;
     }
 
+    void setWave (float wave)
+    {
+        morphWeights (wave, wSine, wTri, wSaw);
+        // Select the primary correction curve once per wave change.
+        // Between the endpoints the second curve is always triangle.
+        singleWave = wTri == 0.0f || wTri == 1.0f;
+        primaryCurve = wTri == 1.0f ? 1 : (wSaw > 0.0f ? 2 : 0);
+        primaryWeight = wSine + wSaw;
+        hasEdges = wTri > 0.0f || wSaw > 0.0f;
+        oscNorm = 0.303f * (wSine + 1.225f * (wTri + wSaw));
+        step.freq = compCacheF = -1.0f; // a new blend changes the gain even at constant pitch
+        // The first two sine/triangle knots are equal. Leave a margin at
+        // 1 kHz for log2 rounding. The saw starts changing above 300 Hz.
+        flatCompLimit = wSaw > 0.0f ? 300.0f : 999.0f;
+    }
+
+    void endEq()
+    {
+        eqOn = eqEnding = false;
+        eqZ1[0] = eqZ1[1] = eqZ2[0] = eqZ2[1] = 0.0f;
+    }
+
     void prepareControlBlock()
     {
         // Everything below is a pure function of these values: once the smoothers settle
         // (the common case) the whole block of transcendental maths is skipped.
+        if (eqEnding) endEq();
+        outputGlides = sourceGlides = chainGlides = shaperGlides = waveGlides = false;
         const ControlKey key = { sCutoff, sQ, sFiltMode, sEqFreq, sEqGain, sDist, sMix, sLevel, sPan, sModRate, sWave, (float) pitchMode() };
         if (controlKeyValid && std::memcmp (&key, &controlKey, sizeof key) == 0)
         {
@@ -1011,34 +1060,37 @@ private:
         }
         // A moving pan knob, for example, must not rebuild two filters every tick.
         const bool all = ! controlKeyValid;
+        const Gains before = gains();
         if (all || sWave != controlKey.wave)
         {
-            morphWeights (sWave, wSine, wTri, wSaw);
-            // Select the primary correction curve once per wave change.
-            // Between the endpoints the second curve is always triangle.
-            singleWave = wTri == 0.0f || wTri == 1.0f;
-            primaryCurve = wTri == 1.0f ? 1 : (wSaw > 0.0f ? 2 : 0);
-            primaryWeight = wSine + wSaw;
-            hasEdges = wTri > 0.0f || wSaw > 0.0f;
-            oscNorm = 0.303f * (wSine + 1.225f * (wTri + wSaw));
-            step.freq = compCacheF = -1.0f; // a new blend changes the gain even at constant pitch
-            // The first two sine/triangle knots are equal. Leave a margin at
-            // 1 kHz for log2 rounding. The saw starts changing above 300 Hz.
-            flatCompLimit = wSaw > 0.0f ? 300.0f : 999.0f;
+            heldWave = controlKey.wave;
+            waveGlides = ! all && ! firstTick;
+            setWave (sWave);
         }
 
         if (all || sCutoff != controlKey.cutoff || sQ != controlKey.q || sFiltMode != controlKey.mode)
             designNoiseFilter (sCutoff, sQ);
         if (all || sEqFreq != controlKey.eqFreq || sEqGain != controlKey.eqGain)
         {
-            eqOn = std::fabs (sEqGain) >= 0.5f;
-            if (eqOn)
+            if (std::fabs (sEqGain) >= 0.5f)
+            {
+                eqOn = true;
                 designEq (sEqFreq, sEqGain);
-            else
-                eqZ1[0] = eqZ1[1] = eqZ2[0] = eqZ2[1] = 0.0f;
+            }
+            else if (eqOn && ! firstTick)
+            {
+                // Glide the last of the boost or cut away before the bypass.
+                eqWet = 0.0f;
+                eqEnding = true;
+            }
+            else endEq();
         }
         if (all || sDist != controlKey.distortion)
+        {
+            heldShaper = shaper;
             updateDistortion (sDist);
+            shaperGlides = ! firstTick && (heldShaper.mode != DriveMode::dry || shaper.mode != DriveMode::dry);
+        }
         if (all || sMix != controlKey.mix)
         {
             oscMixGain = mixOscGain (sMix);
@@ -1057,6 +1109,7 @@ private:
         updateNoiseScale();
         gainL = levelGain * panLGain;
         gainR = levelGain * panRGain;
+        if (! firstTick) findGlides (before);
 
         const bool modChanged = all || sModRate != controlKey.modRate || key.modShape != controlKey.modShape;
         controlKey = key;
@@ -1618,7 +1671,7 @@ private:
         // Load both lanes once. Vector operands let the A9 compiler
         // keep coefficients in NEON registers across the sample loop.
         const bool useEq = eqOn;
-        const float limit = strong ? 1.0f : distClipLimit;
+        const float limit = strong ? 1.0f : shaper.limit;
         const auto high = vdup_n_f32 (limit), low = vdup_n_f32 (-limit);
         const auto damping = vld1_dup_f32 (&svfDamping);
         const auto a2 = vld1_dup_f32 (&svfA2);
@@ -1630,10 +1683,10 @@ private:
         const auto eqCoef = vld1_dup_f32 (&eqA2);
         const auto eqInc = vld1_dup_f32 (&eqStep);
         const auto wet = vld1_dup_f32 (&eqWet);
-        const auto correction = vld1_dup_f32 (&distOutCorr);
-        const auto drive = vld1_dup_f32 (&distDrive);
-        const auto makeup = vld1_dup_f32 (&distGain);
-        const auto bias = vld1_dup_f32 (&distDcBias);
+        const auto correction = vld1_dup_f32 (&shaper.correction);
+        const auto drive = vld1_dup_f32 (&shaper.drive);
+        const auto makeup = vld1_dup_f32 (&shaper.gain);
+        const auto bias = vld1_dup_f32 (&shaper.bias);
         for (int i = 0; i < count; ++i)
         {
             rng = vmla_u32 (vdup_n_u32 (1013904223u), rng, vdup_n_u32 (1664525u));
@@ -1758,19 +1811,22 @@ private:
             {
                 if constexpr (! balanceOnly)
                 {
-                    const bool movingLevel = ! firstTick && sLevel != controlKey.level;
-                    const float before = levelGain;
                     prepareControlBlock();
-                    levelFrom = movingLevel ? before : levelGain;
+                    firstTick = false;
                 }
-                else if (sPan != controlKey.pan)
+                else
                 {
-                    designPan();
-                    controlKey.pan = sPan;
-                    gainL = levelGain * panLGain;
-                    gainR = levelGain * panRGain;
+                    outputGlides = false;
+                    if (sPan != controlKey.pan)
+                    {
+                        const Gains before = gains();
+                        designPan();
+                        controlKey.pan = sPan;
+                        gainL = levelGain * panLGain;
+                        gainR = levelGain * panRGain;
+                        findGlides (before);
+                    }
                 }
-                if constexpr (! balanceOnly) firstTick = false;
             }
             // With no edit in flight, two ticks share the same coefficients.
             // Still keep the grid so the next event lands on its original tick.
@@ -1781,8 +1837,8 @@ private:
             const int target = params.noiseStereo ? stereoRamp : 0;
             if (! balanceOnly && stereoWidth != target)
                 n = jminLocal (n, std::abs (target - stereoWidth));
-            const int rendered = ! balanceOnly && levelFrom != levelGain
-                ? renderLevelRamp (outL + done, outR + done, n)
+            const int rendered = outputGlides
+                ? renderGainRamp (outL + done, outR + done, n)
                 : renderBlock (outL + done, outR + done, n);
             done += n;
             ctlPhase = (ctlPhase + n) & (controlBlockSize - 1);
@@ -1802,23 +1858,136 @@ private:
         return numSamples;
     }
 
-    // Interpolate only an actual live level edit. A trigger always starts
-    // at full target gain. Use the tick phase across host event splits.
-    int renderLevelRamp (float* outL, float* outR, int n)
+    // A live edit moves the controls once per tick. The rendered gains run
+    // from the held values to the new ones over that tick, so an edit bends
+    // the sound instead of stepping it. A trigger starts at the targets.
+    struct Gains
     {
-        gainL = panLGain;
-        gainR = panRGain;
+        float level, panL, panR, oscMix, noiseMix, wet;
+        float input, band, low; // the noise filter's outputs, normalized
+        float eqG, eqDamping;
+    };
+
+    Gains gains() const
+    {
+        return { levelGain, panLGain, panRGain, oscMixGain, noiseMixGain, eqOn ? eqWet : 0.0f,
+                 svfCIn * noiseFiltGain, svfCV1 * noiseFiltGain, svfCV2 * noiseFiltGain,
+                 0.5f * eqStep, eqDamping };
+    }
+
+    void findGlides (const Gains& before)
+    {
+        const Gains now = gains();
+        held = before;
+        outputGlides = held.level != now.level || held.panL != now.panL || held.panR != now.panR;
+        if (held.wet == 0.0f) // it comes out of the bypass at rest, so it can start where it is going
+        {
+            held.eqG = now.eqG;
+            held.eqDamping = now.eqDamping;
+        }
+        eqSweeps = held.eqG != now.eqG || held.eqDamping != now.eqDamping;
+        chainGlides = shaperGlides || eqSweeps || held.wet != now.wet ||
+                      held.input != now.input || held.band != now.band || held.low != now.low;
+        sourceGlides = chainGlides || held.oscMix != now.oscMix || held.noiseMix != now.noiseMix;
+    }
+
+    // Use the tick phase, so that a glide is the same across host event splits.
+    void glide (float* dst, int n, float from, float to) const
+    {
+        const float slope = (to - from) / controlBlockSize;
+        for (int i = 0; i < n; ++i)
+            dst[i] *= from + (float) (ctlPhase + i) * slope;
+    }
+
+    int renderGainRamp (float* outL, float* outR, int n)
+    {
+        const bool panning = held.panL != panLGain || held.panR != panRGain;
+        gainL = panning ? 1.0f : panLGain;
+        gainR = panning ? 1.0f : panRGain;
         const int rendered = renderBlock (outL, outR, n);
         gainL = levelGain * panLGain;
         gainR = levelGain * panRGain;
-        const float stepGain = (levelGain - levelFrom) / controlBlockSize;
-        for (int i = 0; i < rendered; ++i)
+        if (panning)
         {
-            const float gain = levelFrom + (float) (ctlPhase + i) * stepGain;
-            outL[i] *= gain;
-            if (outR != outL) outR[i] *= gain;
+            if (outR != outL) glide (outL, rendered, held.panL, panLGain);
+            glide (outR, rendered, held.panR, panRGain);
         }
+        glide (outL, rendered, held.level, levelGain);
+        if (outR != outL) glide (outR, rendered, held.level, levelGain);
         return rendered;
+    }
+
+    // Crossfade the right channel while the noise changes between mono and
+    // stereo. The first sample continues the old signal, even on a reversal.
+    float fadeWidth (float l, float r)
+    {
+        if (stereoWidth < stereoRamp)
+        {
+            const float x = (float) stereoWidth * invStereoRamp;
+            const float width = x * x * (3.0f - 2.0f * x);
+            r = l + (r - l) * width;
+        }
+        stereoWidth += params.noiseStereo ? 1 : -1;
+        return r;
+    }
+
+    // The mixers below hold their coefficients in registers for a whole span.
+    // While the noise filter, drive or equalizer moves, run the same chain with
+    // output weights, and an equalizer, that glide from sample to sample.
+#if defined(__arm__) && defined(__GNUC__)
+    __attribute__((noinline))
+#endif
+    void mixGliding (float* outL, float* outR, int count, int noiseCount, const float* oscillator, const float* noiseGain)
+    {
+        const Gains now = gains();
+        const bool stereo = params.noiseStereo || stereoWidth != 0;
+        const bool changingWidth = stereoWidth != (params.noiseStereo ? stereoRamp : 0);
+        for (int i = 0; i < count; ++i)
+        {
+            const float t = (float) (ctlPhase + i) * (1.0f / controlBlockSize);
+            const auto at = [t](float from, float to) { return from + t * (to - from); };
+            const float osc = oscillator[i];
+            float l = osc, r = osc;
+            if (i < noiseCount)
+            {
+                const float input = at (held.input, now.input), band = at (held.band, now.band), low = at (held.low, now.low);
+                const auto filtered = [&](uint32_t& state, int ch) {
+                    const float in = nextNoise (state);
+                    float v1, v2;
+                    stepNoiseFilter (in, nfZ1[ch], nfZ2[ch], v1, v2);
+                    return input * in + band * v1 + low * v2;
+                };
+                l += filtered (noiseStateL, 0) * noiseGain[i];
+                if (stereo) r += filtered (noiseStateR, 1) * noiseGain[i];
+            }
+            const auto distorted = [&](float x) {
+                return shaperGlides ? at (applyDistortion (x, heldShaper), applyDistortion (x)) : applyDistortion (x);
+            };
+            l = distorted (l);
+            r = stereo && i < noiseCount ? distorted (r) : l;
+            if (eqOn)
+            {
+                const float wet = at (held.wet, now.wet);
+                float g = now.eqG, damping = eqDamping, a2 = eqA2;
+                if (eqSweeps)
+                {
+                    g = at (held.eqG, now.eqG);
+                    damping = at (held.eqDamping, now.eqDamping);
+                    a2 = g / (1.0f + g * damping);
+                }
+                l = processEq (l, eqZ1[0], eqZ2[0], wet, g, damping, a2);
+                if (stereo) r = processEq (r, eqZ1[1], eqZ2[1], wet, g, damping, a2);
+            }
+            if (! stereo) r = l;
+            if (changingWidth) r = fadeWidth (l, r);
+            outL[i] = l * gainL;
+            outR[i] = r * gainR;
+        }
+        if (! stereo)
+        {
+            eqZ1[1] = eqZ1[0];
+            eqZ2[1] = eqZ2[0];
+        }
     }
 
     // In both renderBlock and mixMono the output buffers are external
@@ -1861,6 +2030,37 @@ private:
         }
     }
 
+    // One waveform over the envelope in dst.
+    void renderWave (float* dst, const float* freq, int count)
+    {
+        int i = 0;
+        if (! hasEdges && count && freq[0] <= flatCompLimit)
+            i = renderBassSine (dst, freq, count);
+        const float velocity = oscVelGain, gain = oscGain;
+        for (; i < count; ++i)
+            dst[i] = processOscillator (freq[i]) * dst[i] * velocity * gain;
+    }
+
+    // A tick in which the waveform moves: from the held blend to the new one, at the same phase.
+#if defined(__arm__) && defined(__GNUC__)
+    __attribute__((noinline))
+#endif
+    void renderWaveGlide (float* dst, const float* freq, int count, float mixGain)
+    {
+        float earlier[controlBlockSize]; // a live edit renders no more than one tick at a time
+        std::copy (dst, dst + count, earlier);
+        const double phase = oscPhase;
+        setWave (heldWave);
+        oscGain = oscNorm * mixGain;
+        renderWave (earlier, freq, count);
+        oscPhase = phase;
+        setWave (controlKey.wave);
+        oscGain = oscNorm * mixGain;
+        renderWave (dst, freq, count);
+        for (int i = 0; i < count; ++i)
+            dst[i] = earlier[i] + (float) (ctlPhase + i) * (1.0f / controlBlockSize) * (dst[i] - earlier[i]);
+    }
+
     int renderBlock (float* outL, float* outR, int numSamples)
 #if defined(__arm__) && defined(__GNUC__)
         __restrict__
@@ -1877,6 +2077,9 @@ private:
         const int oscCount = renderExp<false> (oscEnv, oscillator, numSamples, 1.0f);
         float* const freq = scratch;
         renderFrequencies (freq, oscCount);
+        const float oscTarget = oscGain, noiseTarget = noiseScale;
+        const bool glideOsc = sourceGlides && held.oscMix != oscMixGain;
+        if (glideOsc) oscGain = oscNorm; // the mix is applied below
         if (oscGain == 0.0f)
         {
             // Preserve the phase a mix edit may reveal. No waveform,
@@ -1889,20 +2092,27 @@ private:
             }
             std::fill (oscillator, oscillator + oscCount, 0.0f);
         }
+        else if (waveGlides)
+            renderWaveGlide (oscillator, freq, oscCount, glideOsc ? 1.0f : oscMixGain);
         else
+            renderWave (oscillator, freq, oscCount);
+        if (glideOsc)
         {
-            int i = 0;
-            if (! hasEdges && oscCount && freq[0] <= flatCompLimit)
-                i = renderBassSine (oscillator, freq, oscCount);
-            const float velocity = oscVelGain, gain = oscGain;
-            for (; i < oscCount; ++i)
-                oscillator[i] = processOscillator (freq[i]) * oscillator[i] * velocity * gain;
+            glide (oscillator, oscCount, held.oscMix, oscMixGain);
+            oscGain = oscTarget;
         }
         // Pitch samples have been consumed. Reuse those lines for the
         // noise envelope. Only the filtered random modulator carries its
         // history past the oscillator tail into the next hit.
         float* const noiseGain = scratch;
+        // The gliding chain below applies the filter's own gain.
+        if (sourceGlides) noiseScale = noiseVelGain * noiseLevelComp * kNoiseGain * (chainGlides ? 1.0f : noiseFiltGain);
         const int noiseCount = renderNoiseEnv (noiseGain, numSamples);
+        if (sourceGlides)
+        {
+            glide (noiseGain, noiseCount, held.noiseMix, noiseMixGain);
+            noiseScale = noiseTarget;
+        }
         const int count = std::max (oscCount, noiseCount);
         if (noiseCount > oscCount)
         {
@@ -1912,7 +2122,9 @@ private:
         }
         active = oscEnv.decayLeft > 0 || ! noiseEnv.done;
 
-        if (params.noiseStereo || stereoWidth != 0)
+        if (chainGlides)
+            mixGliding (outL, outR, count, noiseCount, oscillator, noiseGain);
+        else if (params.noiseStereo || stereoWidth != 0)
         {
             const bool changingWidth = stereoWidth != (params.noiseStereo ? stereoRamp : 0);
             int i = 0;
@@ -1921,9 +2133,9 @@ private:
             // when an oscillator tail continues to the end of this span.
             if (! changingWidth && noiseCount >= 4 && neonMode())
             {
-                if (driveMode == DriveMode::dry)
+                if (shaper.mode == DriveMode::dry)
                     mixStereo<false, false> (outL, outR, noiseCount, oscillator, noiseGain);
-                else if (driveMode == DriveMode::strong)
+                else if (shaper.mode == DriveMode::strong)
                     mixStereo<true, true> (outL, outR, noiseCount, oscillator, noiseGain);
                 else
                     mixStereo<true, false> (outL, outR, noiseCount, oscillator, noiseGain);
@@ -1949,18 +2161,7 @@ private:
                     l = processEq (l, eqZ1[0], eqZ2[0]);
                     r = processEq (r, eqZ1[1], eqZ2[1]);
                 }
-                if (changingWidth)
-                {
-                    // Fade the processed right channel before pan. The first
-                    // sample continues the old signal, even on a reversal.
-                    if (stereoWidth < stereoRamp)
-                    {
-                        const float x = (float) stereoWidth * invStereoRamp;
-                        const float width = x * x * (3.0f - 2.0f * x);
-                        r = l + (r - l) * width;
-                    }
-                    stereoWidth += params.noiseStereo ? 1 : -1;
-                }
+                if (changingWidth) r = fadeWidth (l, r);
                 outL[i] = l * gainL;
                 outR[i] = r * gainR;
             }
@@ -2048,24 +2249,23 @@ private:
     // control-block derived state
     float oscMixGain = 1.0f, noiseMixGain = 0.0f;
     float noiseFiltGain = 1.0f;
-    float levelFrom = 1.0f;
     float levelGain = 1.0f, panLGain = 0.70710678f, panRGain = 0.70710678f;
     double modDecayCoef = 1.0, modRotS = 0.0, modRotC = 1.0;
     bool filterModNoise = false;
     float mfA1 = 1.0f, mfA2 = 0.0f, mfA3 = 0.0f;
     float mfZ1 = 0.0f, mfZ2 = 0.0f;
-    float distOutCorr = 1.0f;
-    float distDrive = 0.0f, distGain = 1.0f;
-    float distClipLimit = 0.0f, distDcBias = 0.0f;
-    enum class DriveMode : uint8_t { dry, light, strong };
-    DriveMode driveMode = DriveMode::dry;
+    Shaper shaper, heldShaper;
 
     float modAmtTarget = 0.0f;
     float oscGain = 0.0f, noiseScale = 0.0f, gainL = 1.0f, gainR = 1.0f;
     float primaryWeight = 1.0f;
     unsigned char primaryCurve = 0;
     bool singleWave = true;
-    bool hasEdges = false, eqOn = false;
+    bool hasEdges = false, eqOn = false, eqEnding = false;
+    bool outputGlides = false, sourceGlides = false, chainGlides = false, shaperGlides = false, waveGlides = false;
+    bool eqSweeps = false; // valid while chainGlides
+    Gains held {};
+    float heldWave = 0.0f;
 
     float smoothCoef = 0.01f;
     float sFreq = 100.0f, sModAmt = 0.0f, sModRate = 353.33f;

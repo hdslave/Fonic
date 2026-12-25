@@ -1,0 +1,465 @@
+// SPDX-License-Identifier: MIT
+// What the host and the player see: the text of every value, the preset's name, the browser, the gestures the screen
+// reports, the snap menu, and which encoders the lit tab stands for.
+#include <clap/clap.h>
+#include <sixteen/screen.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+extern "C" const clap_plugin_entry_t clap_entry;
+
+namespace
+{
+int failures = 0;
+#define CHECK(cond, ...) do { if (! (cond)) { ++failures; std::printf("FAIL %s:%d  %s  ", __FILE__, __LINE__, #cond); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
+
+enum : clap_id { kOscFreq = 1, kModShape = 2, kModAmount = 3, kModRate = 4, kEqFreq = 15, kLevel = 18, kKey = 23, kScale = 24, kOscSnap = 25, kOscDegrees = 26, kDecaySync = 30 };
+constexpr clap_id kCount = 33;
+
+struct Fonic
+{
+    clap_host_t host{CLAP_VERSION_INIT, this, "host", "test", "", "0", extension, nothing, nothing, nothing};
+    const clap_plugin_t* p;
+    const clap_plugin_params_t* params;
+    const clap_plugin_state_t* states;
+    const clap_plugin_preset_load_t* presets;
+    const clap_plugin_remote_controls_t* encoders;
+    const sixteen_plugin_screen_t* screen;
+    clap_id page = CLAP_INVALID_ID;         // the encoder page the plug-in asked for
+    std::vector<clap_event_param_value_t> in;
+    std::vector<std::pair<int, clap_id>> out; // what the plug-in reported: event type and parameter
+    int room = 1 << 30;                       // how many more reports this host takes
+    std::vector<uint32_t> pixels = std::vector<uint32_t>(780 * 285);
+
+    static void nothing(const clap_host_t*) {}
+    static const void* extension(const clap_host_t*, const char* id)
+    {
+        static const clap_host_remote_controls_t pages = {nothing, [](const clap_host_t* h, clap_id page) { static_cast<Fonic*>(h->host_data)->page = page; }};
+        return std::strcmp(id, CLAP_EXT_REMOTE_CONTROLS) ? nullptr : &pages;
+    }
+    template <class T> void get(const T*& e, const char* id) { e = static_cast<const T*>(p->get_extension(p, id)); }
+
+    Fonic()
+    {
+        const auto* f = static_cast<const clap_plugin_factory_t*>(clap_entry.get_factory(CLAP_PLUGIN_FACTORY_ID));
+        p = f->create_plugin(f, &host, f->get_plugin_descriptor(f, 0)->id);
+        p->init(p);
+        get(params, CLAP_EXT_PARAMS);
+        get(states, CLAP_EXT_STATE);
+        get(presets, CLAP_EXT_PRESET_LOAD);
+        get(encoders, CLAP_EXT_REMOTE_CONTROLS);
+        get(screen, SIXTEEN_EXT_SCREEN);
+        p->activate(p, 44100, 1, 256);
+        p->start_processing(p);
+        screen->on_open(p, 780, 285);
+    }
+    Fonic(const Fonic&) = delete;
+    ~Fonic()
+    {
+        screen->on_close(p);
+        p->stop_processing(p);
+        p->deactivate(p);
+        p->destroy(p);
+    }
+
+    void run()
+    {
+        float left[64], right[64];
+        float* channels[] = {left, right};
+        clap_audio_buffer_t audio{};
+        audio.data32 = channels;
+        audio.channel_count = 2;
+        const clap_input_events_t events = {this, [](const clap_input_events_t* l) { return (uint32_t) static_cast<Fonic*>(l->ctx)->in.size(); },
+                                            [](const clap_input_events_t* l, uint32_t i) -> const clap_event_header_t* { return &static_cast<Fonic*>(l->ctx)->in[i].header; }};
+        const clap_output_events_t reports = {this, [](const clap_output_events_t* l, const clap_event_header_t* h) {
+            auto& f = *static_cast<Fonic*>(l->ctx);
+            if (f.room <= 0) return false;
+            --f.room;
+            if (h->type == CLAP_EVENT_PARAM_VALUE)
+                f.out.push_back({h->type, reinterpret_cast<const clap_event_param_value_t*>(h)->param_id});
+            else if (h->type == CLAP_EVENT_PARAM_GESTURE_BEGIN || h->type == CLAP_EVENT_PARAM_GESTURE_END)
+                f.out.push_back({h->type, reinterpret_cast<const clap_event_param_gesture_t*>(h)->param_id});
+            return true;
+        }};
+        clap_process_t block{};
+        block.steady_time = -1;
+        block.frames_count = 64;
+        block.audio_outputs = &audio;
+        block.audio_outputs_count = 1;
+        block.in_events = &events;
+        block.out_events = &reports;
+        p->process(p, &block);
+        in.clear();
+    }
+    void set(clap_id id, double v)
+    {
+        clap_event_param_value_t e{};
+        e.header = {sizeof e, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0};
+        e.param_id = id;
+        e.note_id = e.port_index = e.channel = e.key = -1;
+        e.value = v;
+        in.push_back(e);
+        run();
+    }
+    double value(clap_id id) const
+    {
+        double v = NAN;
+        params->get_value(p, id, &v);
+        return v;
+    }
+    std::string text(clap_id id, double v) const
+    {
+        char s[64] = "";
+        return params->value_to_text(p, id, v, s, sizeof s) ? s : "refused";
+    }
+    std::string save() const
+    {
+        std::string s;
+        const clap_ostream_t to = {&s, [](const clap_ostream_t* o, const void* b, uint64_t n) -> int64_t {
+            static_cast<std::string*>(o->ctx)->append(static_cast<const char*>(b), n);
+            return (int64_t) n;
+        }};
+        CHECK(states->save(p, &to), "state saves");
+        return s;
+    }
+    bool load(std::string s) const
+    {
+        const clap_istream_t from = {&s, [](const clap_istream_t* i, void* b, uint64_t n) -> int64_t {
+            auto& rest = *static_cast<std::string*>(i->ctx);
+            n = std::min<uint64_t>(n, rest.size());
+            std::memcpy(b, rest.data(), n);
+            rest.erase(0, n);
+            return (int64_t) n;
+        }};
+        return states->load(p, &from);
+    }
+    void preset(const char* key) const { CHECK(presets->from_location(p, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, key), "%s loads", key); }
+    void down(int x, int y) const { screen->touch(p, SIXTEEN_TOUCH_DOWN, x, y); }
+    void move(int x, int y) const { screen->touch(p, SIXTEEN_TOUCH_MOVE, x, y); }
+    void up(int x, int y) const { screen->touch(p, SIXTEEN_TOUCH_UP, x, y); }
+    void tap(int x, int y) const { down(x, y); up(x, y); }
+    // The pixels of a part of the panel.
+    std::vector<uint32_t> look(int x, int y, int w, int h)
+    {
+        sixteen_screen_surface_t s{};
+        s.struct_size = sizeof s;
+        s.version = SIXTEEN_SCREEN_VERSION;
+        s.pixels = pixels.data();
+        s.width = s.stride = 780;
+        s.height = 285;
+        sixteen_screen_rect_t dirty[SIXTEEN_SCREEN_MAX_DIRTY];
+        screen->render(p, &s, false, dirty, SIXTEEN_SCREEN_MAX_DIRTY);
+        std::vector<uint32_t> part;
+        for (int row = y; row < y + h; ++row)
+            part.insert(part.end(), pixels.begin() + row * 780 + x, pixels.begin() + row * 780 + x + w);
+        return part;
+    }
+    std::vector<uint32_t> name() { return look(88, 5, 104, 22); }
+};
+
+void valueText()
+{
+    Fonic f;
+    // What is shown reads back as a value that shows the same.
+    for (int shape = 0; shape < 3; ++shape)
+    {
+        f.set(kModShape, shape);
+        for (clap_id id = 0; id < kCount; ++id)
+        {
+            clap_param_info_t info{};
+            f.params->get_info(f.p, id, &info);
+            for (int i = 0; i <= 200; ++i)
+            {
+                double v = info.min_value + (info.max_value - info.min_value) * i / 200, back = NAN;
+                if (info.flags & CLAP_PARAM_IS_STEPPED) v = std::round(v);
+                const auto shown = f.text(id, v);
+                CHECK(f.params->text_to_value(f.p, id, shown.c_str(), &back) && f.text(id, back) == shown,
+                      "%s: %s reads back as %s", info.name, shown.c_str(), f.text(id, back).c_str());
+            }
+            // A host may ask about any number.
+            for (const double v : {-200.0, -1e300, 200.0, 1e300})
+                CHECK(f.text(id, v) == f.text(id, v < 0 ? info.min_value : info.max_value), "%s at %g: %s", info.name, v, f.text(id, v).c_str());
+            CHECK(f.text(id, NAN) == "refused", "%s without a number: %s", info.name, f.text(id, NAN).c_str());
+        }
+    }
+    for (int shape : {0, 1, 2})
+    {
+        f.set(kModShape, shape);
+        CHECK(f.text(kModRate, 0) == "Hold" && f.text(kModRate, 0.001) != "Hold", "no movement reads %s, a little %s", f.text(kModRate, 0).c_str(), f.text(kModRate, 0.001).c_str());
+    }
+    for (const char* typed : {"", "  ", "x", "8", "1 KHz 2"})
+    {
+        double v = 0;
+        CHECK(! f.params->text_to_value(f.p, kOscDegrees, typed, &v), "\"%s\" is no set of degrees", typed);
+    }
+    for (double v = 0.8362; v < 0.837; v += 1e-5) // around 0 dB
+        CHECK(f.text(kLevel, v) != "-0.0 dB", "Level at %g: %s", v, f.text(kLevel, v).c_str());
+    const struct { clap_id id; const char* typed; const char* shown; } kTyped[] = {
+        {kOscFreq, "440", "440.0 Hz"}, {kOscFreq, "1.5k", "1.50 kHz"}, {kOscFreq, " 2 KHZ ", "2.00 kHz"}, {kOscFreq, "5", "20.0 Hz"},
+        {6, "1.2 s", "1.20 s"}, {6, "250", "250.0 ms"}, {kLevel, "-6", "-6.0 dB"}, {kLevel, "-200 dB", "-60.0 dB"},
+        {19, "l25", "L25"}, {19, "50", "R50"}, {19, "c", "C"}, {14, "30 %", "30 %"}, {kModShape, "sine", "Sine"},
+        {kKey, "f#", "F#"}, {kScale, "locrian", "Locrian"}, {kOscSnap, "ON", "On"}, {kOscDegrees, "135", "1-3-5--"}};
+    for (const auto& t : kTyped)
+    {
+        double v = NAN;
+        const bool read = f.params->text_to_value(f.p, t.id, t.typed, &v);
+        CHECK(read && f.text(t.id, v) == t.shown, "\"%s\" reads as %s, not %s", t.typed, read ? f.text(t.id, v).c_str() : "nothing", t.shown);
+    }
+    for (const char* junk : {"", "loud", "12 apples", "nan", "inf"})
+        for (clap_id id = 0; id < kCount; ++id)
+        {
+            double v = 0;
+            CHECK(! f.params->text_to_value(f.p, id, junk, &v), "parameter %u reads \"%s\" as %g", id, junk, v);
+        }
+
+    // Level never reads or falls below silence, however close to zero.
+    for (double v : {0.0, 1e-300, 1e-16, 0.001, 0.05})
+        CHECK(f.text(kLevel, v) == "-60.0 dB", "Level at %g reads %s", v, f.text(kLevel, v).c_str());
+
+    // Amount and Rate read what the shape allows: a decay time, or a frequency with 48 st at most.
+    f.set(kModShape, 0);
+    CHECK(f.text(kModAmount, 1) == "+96.0 st" && f.text(kModRate, 1) == "20.00 s" && f.text(kModRate, 0) == "Hold",
+          "Decaying: %s, %s, %s", f.text(kModAmount, 1).c_str(), f.text(kModRate, 1).c_str(), f.text(kModRate, 0).c_str());
+    f.set(kModShape, 1);
+    CHECK(f.text(kModAmount, 1) == "+48.0 st" && f.text(kModRate, 1) == "2.00 kHz", "Sine: %s, %s", f.text(kModAmount, 1).c_str(), f.text(kModRate, 1).c_str());
+    f.set(kModShape, 2);
+    CHECK(f.text(kModAmount, 0) == "-48.0 st" && f.text(kModRate, 1) == "20.00 kHz", "Random: %s, %s", f.text(kModAmount, 0).c_str(), f.text(kModRate, 1).c_str());
+}
+
+void presetName()
+{
+    Fonic f;
+    const auto none = f.name();
+    const auto fresh = f.save();
+    f.preset("bass-drum/ac-bd-china");
+    const auto china = f.name();
+    const auto plain = f.save();
+    CHECK(china != none, "the panel names the preset");
+    f.set(kEqFreq, 0.123);
+    CHECK(f.name() == china, "an edited preset keeps its name");
+    const auto edited = f.save();
+    f.preset("effect/ds-aciddrips");
+    const auto drips = f.name();
+    CHECK(drips != china, "another preset, another name");
+
+    f.load(edited);
+    CHECK(f.name() == china && f.value(kEqFreq) == 0.123, "an edited preset comes back with its name");
+    f.load(fresh);
+    CHECK(f.name() == none, "a state from before any preset has no name");
+    Fonic reopened;
+    reopened.load(plain);
+    CHECK(reopened.name() == china, "a reopened project names its preset");
+
+    // Earlier versions saved 33 records and nothing else. They know an unedited preset by its values, and skip the
+    // record that names an edited one.
+    CHECK(plain.size() == 3 + 33 * 12 && edited.size() == 3 + 34 * 12, "%zu and %zu bytes", plain.size(), edited.size());
+    auto old = edited.substr(0, 3 + 33 * 12);
+    old[1] = 33;
+    f.preset("effect/ds-aciddrips");
+    CHECK(f.load(old) && f.name() == none && f.value(kEqFreq) == 0.123, "an old project with an edited preset has no name to show");
+}
+
+void browser()
+{
+    Fonic f;
+    f.preset("bass-drum/ac-bd-china");
+    f.tap(120, 16);
+    const auto turn = [&](int detents) { return f.screen->selector_turn(f.p, detents); };
+    // All the way down in uneven steps, an edit, and on past the end.
+    const auto end = [&](int step) {
+        std::vector<uint32_t> before;
+        for (int i = 0; i < 500; ++i)
+        {
+            const auto now = f.look(0, 0, 780, 285);
+            if (now == before) break;
+            before = now;
+            turn(step);
+        }
+        f.set(kEqFreq, 0.123);
+        CHECK(turn(step) && f.value(kEqFreq) == 0.123, "%+d at the end of the list keeps the edit", step);
+    };
+    end(7);
+    end(-7);
+    f.preset("bass-drum/ac-bd-china");
+    turn(3);
+    const auto three = f.save();
+    f.preset("bass-drum/ac-bd-china");
+    for (int i = 0; i < 3; ++i) turn(1);
+    CHECK(f.save() == three, "three detents in one event are three presets");
+}
+
+void gestures()
+{
+    using Reports = std::vector<std::pair<int, clap_id>>;
+    const int begin = CLAP_EVENT_PARAM_GESTURE_BEGIN, end = CLAP_EVENT_PARAM_GESTURE_END;
+    const auto only = [](const Reports& all) {
+        Reports g;
+        for (const auto& e : all) if (e.first != CLAP_EVENT_PARAM_VALUE) g.push_back(e);
+        return g;
+    };
+    {   // A lift that never came: the next touch ends that drag first.
+        Fonic f;
+        f.down(51, 217);
+        f.move(51, 200);
+        f.run();
+        f.down(100, 114);
+        f.up(100, 114);
+        f.run();
+        CHECK((only(f.out) == Reports{{begin, kLevel}, {end, kLevel}, {begin, kEqFreq}, {end, kEqFreq}}), "%zu gesture events", only(f.out).size());
+    }
+    {   // A preset loaded under the finger: the drag is over, its gesture too, and no later move reaches the preset.
+        Fonic f, g;
+        g.preset("bass-drum/ac-bd-china");
+        f.down(51, 217);
+        f.move(51, 200);
+        f.run();
+        f.preset("bass-drum/ac-bd-china");
+        f.move(51, 190);
+        f.up(51, 190);
+        f.run();
+        CHECK(f.value(kLevel) == g.value(kLevel), "Level is %f, the preset has %f", f.value(kLevel), g.value(kLevel));
+        CHECK((only(f.out) == Reports{{begin, kLevel}, {end, kLevel}}), "%zu gesture events", only(f.out).size());
+    }
+    {   // A host that takes few reports at a time. Its own value is newer than all the edits that still wait.
+        Fonic f;
+        f.down(51, 217);
+        for (int y = 216; y > 190; --y) f.move(51, y);
+        f.room = 0;
+        f.set(kLevel, 0.25);
+        f.room = 1 << 30;
+        f.out.clear();
+        f.run();
+        CHECK(f.value(kLevel) == 0.25 && (f.out == Reports{{begin, kLevel}}), "Level %f, %zu reports", f.value(kLevel), f.out.size());
+        f.move(51, 180);
+        f.up(51, 180);
+        f.run();
+        CHECK((only(f.out) == Reports{{begin, kLevel}, {end, kLevel}}) && f.out.size() > 2, "the drag goes on and ends, %zu reports", f.out.size());
+    }
+    for (int moves = 230; moves < 265; ++moves)
+    {   // A host that has not asked for a long while: the queue is full, but every BEGIN gets its END.
+        Fonic f;
+        f.down(51, 217);
+        for (int i = 0; i < moves; ++i) f.move(51, 217 - i % 50);
+        f.up(51, 200);
+        f.tap(152, 217);
+        f.tap(51, 217);
+        for (int i = 0; i < 3; ++i) f.run();
+        int open = 0;
+        for (const auto& e : f.out) open += e.first == begin ? 1 : e.first == end ? -1 : 0;
+        CHECK(open == 0, "%d gestures stay open after %d moves", open, moves);
+    }
+    {   // The same before the host has heard of the drag: it hears nothing, not half a gesture.
+        Fonic f;
+        f.down(51, 217);
+        f.preset("bass-drum/ac-bd-china");
+        f.up(51, 217);
+        f.run();
+        CHECK(only(f.out).empty(), "%zu gesture events", only(f.out).size());
+    }
+}
+
+void snapMenu()
+{
+    Fonic f;
+    const auto degree = [&](int n) { f.tap(350, 62 + n * 22); }; // rows of 22 below OFF and ALL DEGREES
+    f.set(kOscDegrees, 0x15);
+    f.tap(220, 135);
+    degree(3); // in already
+    CHECK(f.value(kOscSnap) == 1 && f.value(kOscDegrees) == 0x15, "a degree tapped while off is in: %g", f.value(kOscDegrees));
+    degree(3);
+    CHECK(f.value(kOscSnap) == 1 && f.value(kOscDegrees) == 0x11, "tapped while on it goes out: %g", f.value(kOscDegrees));
+    f.tap(350, 41); // OFF, which closes the menu
+    f.tap(220, 135);
+    degree(2);
+    CHECK(f.value(kOscSnap) == 1 && f.value(kOscDegrees) == 0x13, "another one joins: %g", f.value(kOscDegrees));
+}
+
+void litPage()
+{
+    // The lit tab stands for the encoders. The two snap pages have no tab, so none is lit while they are in use.
+    Fonic f;
+    f.look(0, 0, 780, 285);
+    const int tabs[] = {100, 320, 570, 735};
+    const auto panel = [&](int s) { return f.look(tabs[s] - 20, 262, 40, 20); }; // the tab at the foot of a section
+    std::vector<uint32_t> lit[4], dark[4];
+    for (int s = 0; s < 4; ++s)
+    {
+        f.tap(tabs[s], 270);
+        lit[s] = panel(s);
+        f.tap(tabs[(s + 1) % 4], 270);
+        dark[s] = panel(s);
+        CHECK(lit[s] != dark[s], "section %d lights up", s);
+    }
+    for (uint32_t page = 0; page < f.encoders->count(f.p); ++page)
+    {
+        clap_remote_controls_page_t slots{};
+        f.encoders->get(f.p, page, &slots);
+        for (clap_id id : slots.param_ids)
+        {
+            if (id == CLAP_INVALID_ID) continue;
+            f.tap(tabs[page ? 0 : 1], 270); // from another section
+            f.set(id, f.value(id));         // the host's encoder, on its own page
+            clap_event_param_gesture_t turn{};
+            turn.header = {sizeof turn, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_GESTURE_BEGIN, 0};
+            turn.param_id = id;
+            const clap_input_events_t events = {&turn, [](const clap_input_events_t*) { return 1u; },
+                                                [](const clap_input_events_t* l, uint32_t) -> const clap_event_header_t* { return &static_cast<clap_event_param_gesture_t*>(l->ctx)->header; }};
+            const clap_output_events_t none = {nullptr, [](const clap_output_events_t*, const clap_event_header_t*) { return true; }};
+            f.params->flush(f.p, &events, &none);
+            for (uint32_t s = 0; s < 4; ++s)
+                CHECK(panel((int) s) == (s == page ? lit : dark)[s], "%s encoder for parameter %u: section %u", slots.page_name, id, s);
+            f.page = CLAP_INVALID_ID;
+            f.screen->on_close(f.p);
+            f.screen->on_open(f.p, 780, 285);
+            CHECK(f.page == page, "opening again asks for page %u, not %u", f.page, page);
+        }
+    }
+    // From a snap page the big knob steps back to the last section, and a tap puts the encoders on the section.
+    f.screen->selector_turn(f.p, -1);
+    CHECK(f.page == 3, "the selector goes to page %u", f.page);
+    f.tap(320, 270);
+    CHECK(f.page == 1, "a tap goes to page %u", f.page);
+}
+
+void longNames()
+{
+    // The longest key and scale stand clear of their field's label: letters are at most three columns apart.
+    Fonic f;
+    f.set(kKey, 1);
+    f.set(kScale, 4);
+    CHECK(f.text(kKey, 1) == "C#" && f.text(kScale, 4) == "Mixolydian", "the longest names have moved");
+    const struct { const char* name; int from, to; } kFields[] = {{"KEY", 16, 50}, {"SCALE", 80, 172}};
+    for (const auto& field : kFields)
+    {
+        const auto blank = f.look(field.from - 3, 41, 1, 7);
+        int run = 0, widest = 0;
+        for (int x = field.from; x < field.to; ++x)
+        {
+            run = f.look(x, 41, 1, 7) == blank ? run + 1 : 0;
+            widest = std::max(widest, run);
+        }
+        CHECK(widest >= 4 && widest < 12, "%s and its value are %d columns apart", field.name, widest);
+    }
+}
+} // namespace
+
+int main()
+{
+    if (! clap_entry.init("host")) return 1;
+    valueText();
+    presetName();
+    browser();
+    gestures();
+    snapMenu();
+    litPage();
+    longNames();
+    clap_entry.deinit();
+    std::printf(failures ? "host test FAILED (%d)\n" : "host test passed\n", failures);
+    return failures ? 1 : 0;
+}
