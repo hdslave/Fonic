@@ -83,7 +83,7 @@ public:
     {
         map (params);
         panOnly = false;
-        liveEdit = true;
+        liveEdit = edited = true;
         modAmtTarget = effectiveModAmount();
     }
 
@@ -92,7 +92,7 @@ public:
     {
         if (! liveEdit) panOnly = true;
         params.pan = pan;
-        liveEdit = true;
+        liveEdit = edited = true;
     }
 
     // Measurement/fitting hook: deterministic noise offsets emulate successive hits.
@@ -356,6 +356,15 @@ private:
         float burstValue = 0.0f;
         double period = 0.0;
         int next = 0, index = 0;
+    };
+
+    // One waveform: the weights of its shapes, its level and the curve its gain follows.
+    struct Blend
+    {
+        float sine = 1.0f, tri = 0.0f, saw = 0.0f, norm = 0.303f;
+        float primaryWeight = 1.0f, flatLimit = 999.0f;
+        unsigned char primaryCurve = 0;
+        bool single = true, edges = false;
     };
 
     enum class DriveMode : uint8_t { dry, light, strong };
@@ -1024,24 +1033,39 @@ private:
 
     void setWave (float wave)
     {
-        morphWeights (wave, wSine, wTri, wSaw);
+        Blend b;
+        morphWeights (wave, b.sine, b.tri, b.saw);
         // Select the primary correction curve once per wave change.
         // Between the endpoints the second curve is always triangle.
-        singleWave = wTri == 0.0f || wTri == 1.0f;
-        primaryCurve = wTri == 1.0f ? 1 : (wSaw > 0.0f ? 2 : 0);
-        primaryWeight = wSine + wSaw;
-        hasEdges = wTri > 0.0f || wSaw > 0.0f;
-        oscNorm = 0.303f * (wSine + 1.225f * (wTri + wSaw));
-        step.freq = compCacheF = -1.0f; // a new blend changes the gain even at constant pitch
+        b.single = b.tri == 0.0f || b.tri == 1.0f;
+        b.primaryCurve = b.tri == 1.0f ? 1 : (b.saw > 0.0f ? 2 : 0);
+        b.primaryWeight = b.sine + b.saw;
+        b.edges = b.tri > 0.0f || b.saw > 0.0f;
+        b.norm = 0.303f * (b.sine + 1.225f * (b.tri + b.saw));
         // The first two sine/triangle knots are equal. Leave a margin at
         // 1 kHz for log2 rounding. The saw starts changing above 300 Hz.
-        flatCompLimit = wSaw > 0.0f ? 300.0f : 999.0f;
+        b.flatLimit = b.saw > 0.0f ? 300.0f : 999.0f;
+        useBlend (b);
+    }
+
+    void useBlend (const Blend& b)
+    {
+        blend = b;
+        step.freq = compCacheF = -1.0f; // a new blend changes the gain even at constant pitch
     }
 
     void endEq()
     {
         eqOn = eqEnding = false;
         eqZ1[0] = eqZ1[1] = eqZ2[0] = eqZ2[1] = 0.0f;
+    }
+
+    // The last tick step left every control where it was, and nothing was edited
+    // since: from here on each step would do the same. Render like an unedited hit.
+    void settle()
+    {
+        if (edited || stereoWidth != (params.noiseStereo ? stereoRamp : 0)) return;
+        liveEdit = panOnly = false;
     }
 
     void prepareControlBlock()
@@ -1056,6 +1080,7 @@ private:
             // Velocity can change on a retrigger even when the filter
             // and mixer are unchanged. Otherwise the cached gain holds.
             if (firstTick) updateNoiseScale();
+            settle();
             return;
         }
         // A moving pan knob, for example, must not rebuild two filters every tick.
@@ -1063,7 +1088,7 @@ private:
         const Gains before = gains();
         if (all || sWave != controlKey.wave)
         {
-            heldWave = controlKey.wave;
+            heldBlend = blend;
             waveGlides = ! all && ! firstTick;
             setWave (sWave);
         }
@@ -1105,7 +1130,7 @@ private:
         }
         if (all || sPan != controlKey.pan) designPan();
 
-        oscGain = oscNorm * oscMixGain;
+        oscGain = blend.norm * oscMixGain;
         updateNoiseScale();
         gainL = levelGain * panLGain;
         gainR = levelGain * panRGain;
@@ -1206,6 +1231,7 @@ private:
         bool silent = false;
     };
     OscStep step;
+    static constexpr float triWidths[] = { 0.31f, 0.44f, 0.81f, 1.13f }; // at 1, 2, 3 and 5 kHz
 
     static constexpr float sineBassDb = 0.07f;
     static constexpr float scaleC1 = -10.5f, scaleC2 = 32.374989f,
@@ -1242,9 +1268,9 @@ private:
         }
 
         const float phaseInc = f * invSrOversample;
-        if (wSine > 0.0f) step.sineScale = sineScale (phaseInc);
+        if (blend.sine > 0.0f) step.sineScale = sineScale (phaseInc);
 
-        if (hasEdges)
+        if (blend.edges)
         {
             // The silent branch has already excluded frequencies at
             // Nyquist and above. At 8x the phase increment is at most
@@ -1255,25 +1281,24 @@ private:
             // The decimator supplies part of the high-frequency loss; these small
             // pitch-dependent correction widths reproduce the remaining measured
             // harmonic decay without sacrificing the fundamental like the old fit did.
-            if (wSaw > 0.0f)
+            if (blend.saw > 0.0f)
             {
                 step.sawDt = std::min (dt * (float) oversample * (0.79f + f * (1.0f / 5600.0f)), 0.5f);
                 step.sawMargin = step.sawDt + 3.5f * phaseInc;
             }
-            if (wTri > 0.0f)
+            if (blend.tri > 0.0f)
             {
                 float triWidth;
-                if (f <= 1000.0f) triWidth = 0.31f;
+                if (f <= 1000.0f) triWidth = triWidths[0];
                 else if (f < 5000.0f)
                 {
                     // Only the middle band needs interpolation.
-                    static constexpr float widths[] = { 0.31f, 0.44f, 0.81f, 1.13f };
                     const int i = (f > 2000.0f) + (f > 3000.0f);
                     const float start = 1000.0f * (float) (i + 1);
                     const float u = (f - start) / (i == 2 ? 2000.0f : 1000.0f);
-                    triWidth = widths[i] + (widths[i + 1] - widths[i]) * u;
+                    triWidth = triWidths[i] + (triWidths[i + 1] - triWidths[i]) * u;
                 }
-                else triWidth = 1.13f;
+                else triWidth = triWidths[3];
                 step.triDt = std::min (dt * (float) oversample * triWidth, 0.5f);
                 step.triMargin = step.triDt + 3.5f * phaseInc;
             }
@@ -1281,77 +1306,131 @@ private:
 
         // Sweeps through the flat bass region share one correction. The
         // sample-rate-dependent fade is independent of this frequency key.
-        const float key = f < flatCompLimit ? flatCompLimit : f;
+        const float key = f < blend.flatLimit ? blend.flatLimit : f;
         if (key != compCacheF)
         {
-            compCacheGain = fundamentalGain (key);
+            compCacheGain = fundamentalGain (blend, key);
             compCacheF = key;
         }
     }
 
 #if defined(__arm__) && defined(__ARM_NEON) && !defined(__ARM_FEATURE_FMA)
+    // Lanes of nonnegative floats. Comparing their bit patterns
+    // keeps the mask in NEON on ARMv7.
+    static uint32x4_t below (float32x4_t a, float32x4_t b)
+    {
+        return vcltq_u32 (vreinterpretq_u32_f32 (a), vreinterpretq_u32_f32 (b));
+    }
+    static float32x4_t only (uint32x4_t mask, float32x4_t x)
+    {
+        return vreinterpretq_f32_u32 (vandq_u32 (mask, vreinterpretq_u32_f32 (x)));
+    }
+
+    // ARMv7 NEON has no division. Its first eight vectors are also VFP registers.
+    static float32x4_t divide (float32x4_t a, float32x4_t b)
+    {
+        register float32x4_t x __asm__ ("q0") = a;
+        register float32x4_t y __asm__ ("q1") = b;
+        __asm__ ("vdiv.f32 s0, s0, s4\n\tvdiv.f32 s1, s1, s5\n\tvdiv.f32 s2, s2, s6\n\tvdiv.f32 s3, s3, s7" : "+w" (x) : "w" (y));
+        return x;
+    }
+
+    // Four samples of the oscillator, for those that need substeps. While
+    // the waveform moves, `held` is the same sample of the earlier blend.
+    struct Group
+    {
+        double phase[4], inc[4];
+        float triDt[4], sawDt[4], sum[4], held[4];
+        uint32_t loopTri[4], loopSaw[4];
+    };
+
     // Advance phase and accumulate the correction in their original order.
     // Only the four independent polynomial evaluations run in parallel.
-    float edgeSumNeon (double pd, float sum, bool loopTri, bool loopSaw) const
+    template <bool moving>
+    __attribute__((noinline))
+    void sumEdges (Group& q, int k, int end) const
     {
         const float32x4_t one = vdupq_n_f32 (1.0f);
         const float32x4_t half = vdupq_n_f32 (0.5f);
-        const auto tri = vdupq_n_f32 (step.triDt);
-        const auto saw = vdupq_n_f32 (step.sawDt);
-        const auto triScale = vmulq_f32 (tri, vdupq_n_f32 (4.0f / 3.0f));
-        const auto triWeight = vld1q_dup_f32 (&wTri);
-        const auto sawWeight = vld1q_dup_f32 (&wSaw);
-        const auto invTri = vdupq_n_f32 (loopTri ? 1.0f / step.triDt : 0.0f);
-        const auto invSaw = vdupq_n_f32 (loopSaw ? 1.0f / step.sawDt : 0.0f);
-        // Both distances and widths are nonnegative. Comparing their
-        // bit patterns keeps the mask in NEON on ARMv7.
-        const auto below = [](float32x4_t a, float32x4_t b) {
-            return vcltq_u32 (vreinterpretq_u32_f32 (a), vreinterpretq_u32_f32 (b));
-        };
+        const auto zero = vdupq_n_f32 (0.0f);
         const auto cube = [](float32x4_t a) { return vmulq_f32 (vmulq_f32 (a, a), a); };
-        if (pd >= 0.5) pd -= 1.0;
-        for (int k = 0; k < oversample; k += 4)
+        for (; k < end; ++k)
         {
-            // Four substeps advance at most a quarter cycle below
-            // Nyquist. Reserve one extra substep for rounding at the seam.
-            const bool nearWrap = pd > 3.0 / 16.0;
-            const auto advance = [&](bool wrap) {
-                pd += step.inc;
-                if (wrap && pd >= 0.5) pd -= 1.0;
-                return (float) pd;
-            };
-            const float32x4_t phase = nearWrap
-                ? float32x4_t { advance (true), advance (true), advance (true), advance (true) }
-                : float32x4_t { advance (false), advance (false), advance (false), advance (false) };
-            const auto p = vabsq_f32 (phase);
-            auto term = vdupq_n_f32 (0.0f);
-            if (loopTri)
+            const bool loopTri = q.loopTri[k] != 0, loopSaw = q.loopSaw[k] != 0;
+            if (! loopTri && ! loopSaw) continue;
+            const auto tri = vld1q_dup_f32 (&q.triDt[k]);
+            const auto saw = vld1q_dup_f32 (&q.sawDt[k]);
+            const auto triScale = vmulq_f32 (tri, vdupq_n_f32 (4.0f / 3.0f));
+            const auto invTri = vdupq_n_f32 (loopTri ? 1.0f / q.triDt[k] : 0.0f);
+            const auto invSaw = vdupq_n_f32 (loopSaw ? 1.0f / q.sawDt[k] : 0.0f);
+            const double inc = q.inc[k];
+            double pd = q.phase[k];
+            float sum = q.sum[k];
+            float32x2_t sums = { sum, moving ? q.held[k] : 0.0f };
+            if (pd >= 0.5) pd -= 1.0;
+            for (int j = 0; j < oversample; j += 4)
             {
-                const auto d = vabsq_f32 (vsubq_f32 (p, vdupq_n_f32 (0.25f)));
-                const auto opposite = vsubq_f32 (half, d);
-                const auto x = vmlsq_f32 (one, d, invTri);
-                const auto z = vmlsq_f32 (one, opposite, invTri);
-                const auto correction = vsubq_f32 (cube (x), vbslq_f32 (below (opposite, tri), cube (z), term));
-                const auto ramp = vmlsq_f32 (one, d, vdupq_n_f32 (4.0f));
-                const auto y = vmlsq_f32 (ramp, correction, triScale);
-                term = vmulq_f32 (vbslq_f32 (below (d, tri), y, ramp), triWeight);
+                // Four substeps advance at most a quarter cycle below
+                // Nyquist. Reserve one extra substep for rounding at the seam.
+                const bool nearWrap = pd > 3.0 / 16.0;
+                const auto advance = [&](bool wrap) {
+                    pd += inc;
+                    if (wrap && pd >= 0.5) pd -= 1.0;
+                    return (float) pd;
+                };
+                const float32x4_t phase = nearWrap
+                    ? float32x4_t { advance (true), advance (true), advance (true), advance (true) }
+                    : float32x4_t { advance (false), advance (false), advance (false), advance (false) };
+                const auto p = vabsq_f32 (phase);
+                const auto sign = veorq_u32 (vreinterpretq_u32_f32 (phase), vreinterpretq_u32_f32 (p));
+                const auto signedBy = [sign](float32x4_t x) { return vreinterpretq_f32_u32 (veorq_u32 (sign, vreinterpretq_u32_f32 (x))); };
+                auto triangle = zero, ramp = zero;
+                if (loopTri)
+                {
+                    const auto d = vabsq_f32 (vsubq_f32 (p, vdupq_n_f32 (0.25f)));
+                    const auto opposite = vsubq_f32 (half, d);
+                    const auto x = vmlsq_f32 (one, d, invTri);
+                    const auto z = vmlsq_f32 (one, opposite, invTri);
+                    const auto correction = vsubq_f32 (cube (x), only (below (opposite, tri), cube (z)));
+                    const auto line = vmlsq_f32 (one, d, vdupq_n_f32 (4.0f));
+                    triangle = vbslq_f32 (below (d, tri), vmlsq_f32 (line, correction, triScale), line);
+                }
+                if (loopSaw)
+                {
+                    const auto x = vmulq_f32 (p, invSaw);
+                    const auto delta = vsubq_f32 (x, p);
+                    const auto curve = vmlsq_f32 (vaddq_f32 (delta, delta), x, x);
+                    ramp = vbslq_f32 (below (p, saw), curve, vsubq_f32 (one, vaddq_f32 (p, p)));
+                }
+                const auto weigh = [&](const Blend& b) {
+                    auto term = loopTri ? vmulq_f32 (triangle, vld1q_dup_f32 (&b.tri)) : zero;
+                    if (loopSaw) term = vmlaq_f32 (term, ramp, vld1q_dup_f32 (&b.saw));
+                    return signedBy (term);
+                };
+                const auto y = weigh (blend);
+                if (moving)
+                {
+                    const auto both = vzipq_f32 (y, weigh (heldBlend));
+                    sums = vadd_f32 (sums, vget_low_f32 (both.val[0]));
+                    sums = vadd_f32 (sums, vget_high_f32 (both.val[0]));
+                    sums = vadd_f32 (sums, vget_low_f32 (both.val[1]));
+                    sums = vadd_f32 (sums, vget_high_f32 (both.val[1]));
+                }
+                else
+                {
+                    sum += vgetq_lane_f32 (y, 0);
+                    sum += vgetq_lane_f32 (y, 1);
+                    sum += vgetq_lane_f32 (y, 2);
+                    sum += vgetq_lane_f32 (y, 3);
+                }
             }
-            if (loopSaw)
+            if (moving)
             {
-                const auto x = vmulq_f32 (p, invSaw);
-                const auto delta = vsubq_f32 (x, p);
-                const auto curve = vmlsq_f32 (vaddq_f32 (delta, delta), x, x);
-                const auto ramp = vsubq_f32 (one, vaddq_f32 (p, p));
-                term = vmlaq_f32 (term, vbslq_f32 (below (p, saw), curve, ramp), sawWeight);
+                vst1_lane_f32 (&q.sum[k], sums, 0);
+                vst1_lane_f32 (&q.held[k], sums, 1);
             }
-            const auto sign = veorq_u32 (vreinterpretq_u32_f32 (phase), vreinterpretq_u32_f32 (p));
-            const auto y = vreinterpretq_f32_u32 (veorq_u32 (sign, vreinterpretq_u32_f32 (term)));
-            sum += vgetq_lane_f32 (y, 0);
-            sum += vgetq_lane_f32 (y, 1);
-            sum += vgetq_lane_f32 (y, 2);
-            sum += vgetq_lane_f32 (y, 3);
+            else q.sum[k] = sum;
         }
-        return sum;
     }
 #endif
 
@@ -1360,7 +1439,19 @@ private:
     float edgeSum (double pd, float sum, bool loopTri, bool loopSaw) const
     {
 #if defined(__arm__) && defined(__ARM_NEON) && !defined(__ARM_FEATURE_FMA)
-        if (neonMode()) return edgeSumNeon (pd, sum, loopTri, loopSaw);
+        if (neonMode())
+        {
+            Group q;
+            q.phase[0] = pd;
+            q.inc[0] = step.inc;
+            q.triDt[0] = step.triDt;
+            q.sawDt[0] = step.sawDt;
+            q.sum[0] = sum;
+            q.loopTri[0] = loopTri;
+            q.loopSaw[0] = loopSaw;
+            sumEdges<false> (q, 0, 1);
+            return q.sum[0];
+        }
 #endif
         const float triDt = step.triDt, sawDt = step.sawDt;
         const double incD = step.inc;
@@ -1382,7 +1473,7 @@ private:
                 if (pd >= 0.5) pd -= 1.0;
                 const float p = std::fabs ((float) pd);
                 const float x = p + p;
-                const float term = wTri * triangleRamp (p, triDt, invTriDt) + wSaw * (x - x * x);
+                const float term = blend.tri * triangleRamp (p, triDt, invTriDt) + blend.saw * (x - x * x);
                 sum += pd < 0.0 ? -term : term;
             }
             return sum;
@@ -1396,61 +1487,306 @@ private:
             if (pd >= 0.5) pd -= 1.0;
             const float p = std::fabs ((float) pd);
             float term = 0.0f;
-            if (loopTri) term = wTri * triangleRamp (p, triDt, invTriDt);
-            if (loopSaw) term += wSaw * sawRamp (p, sawDt, invSawDt);
+            if (loopTri) term = blend.tri * triangleRamp (p, triDt, invTriDt);
+            if (loopSaw) term += blend.saw * sawRamp (p, sawDt, invSawDt);
             sum += pd < 0.0 ? -term : term;
         }
         return sum;
     }
 
 #if defined(__arm__) && defined(__ARM_NEON) && !defined(__ARM_FEATURE_FMA)
+    // The folded sine of sinUnitPhase and the boxcar loss of sineScale.
+    static float32x4_t sineOf (float32x4_t c)
+    {
+        const auto constant = [](float x) { return vdupq_n_f32 (x); };
+        const auto one = constant (1.0f);
+        const auto folded = vbslq_f32 (below (constant (0.25f), c), vsubq_f32 (constant (0.5f), c), c);
+        const auto t = vbslq_f32 (below (constant (0.75f), c), vsubq_f32 (c, one), folded);
+        const auto x = vmulq_n_f32 (t, twoPi);
+        const auto x2 = vmulq_f32 (x, x);
+        auto a = vmlaq_f32 (constant (sineC3), x2, constant (sineC4));
+        a = vmlaq_f32 (constant (sineC2), x2, a);
+        a = vmlaq_f32 (constant (sineC1), x2, a);
+        return vmulq_f32 (x, vmlaq_f32 (one, x2, a));
+    }
+
+    static float32x4_t scaleOf (float32x4_t turns)
+    {
+        const auto constant = [](float x) { return vdupq_n_f32 (x); };
+        const auto h = vmulq_n_f32 (turns, pi);
+        const auto u = vmulq_f32 (h, h);
+        auto b = vmlsq_f32 (constant (scaleC4), u, constant (scaleC5));
+        b = vmlaq_f32 (constant (scaleC3), u, b);
+        b = vmlaq_f32 (constant (scaleC2), u, b);
+        b = vmlaq_f32 (constant (scaleC1), u, b);
+        return vmlaq_f32 (constant (1.0f), u, b);
+    }
+
+    // One sample of phase, and its centre. Below this phase nothing wraps within
+    // four samples up to hz. One substep in reserve covers the rounding.
+    double roomFor (float hz) const { return 1.0 - (double) hz * invSrOversampleD * (4 * oversample + 1); }
+    static float advancePhase (double& phase, double inc, bool wrap)
+    {
+        const double mid = phase + 4.5 * inc;
+        const double end = phase + inc * (double) oversample;
+        phase = wrap && end >= 1.0 ? end - 1.0 : end;
+        return (float) (wrap && mid >= 1.0 ? mid - 1.0 : mid);
+    }
+
     // Phase is sequential in double. Evaluate the folded sine and
     // eight-step boxcar polynomials for four centres at a time.
     int renderBassGroup (float* dst, const float* freq, int count, float limit, float gain)
     {
-        const auto one = vdupq_n_f32 (1.0f);
         const auto zero = vdupq_n_f32 (0.0f);
-        const auto constant = [](float x) { return vdupq_n_f32 (x); };
+        uint32_t limitBits;
+        std::memcpy (&limitBits, &limit, sizeof limitBits);
+        const double room = roomFor (limit);
         int i = 0;
         double phase = oscPhase;
         for (; i + 4 <= count; i += 4)
         {
-            if (freq[i] > limit || freq[i + 1] > limit || freq[i + 2] > limit || freq[i + 3] > limit)
-                break;
-            const auto advance = [&](float f) {
-                const double inc = std::max (0.0f, f) * invSrOversampleD;
-                const double mid = phase + 4.5 * inc;
-                const double end = phase + inc * (double) oversample;
-                phase = end >= 1.0 ? end - 1.0 : end;
-                return (float) (mid >= 1.0 ? mid - 1.0 : mid);
-            };
-            const float32x4_t c = { advance (freq[i]), advance (freq[i + 1]),
-                                    advance (freq[i + 2]), advance (freq[i + 3]) };
-            const auto above = [=](float t) {
-                return vcgtq_u32 (vreinterpretq_u32_f32 (c), vreinterpretq_u32_f32 (constant (t)));
-            };
-            const auto folded = vbslq_f32 (above (0.25f), vsubq_f32 (constant (0.5f), c), c);
-            const auto t = vbslq_f32 (above (0.75f), vsubq_f32 (c, one), folded);
-            const auto x = vmulq_n_f32 (t, twoPi);
-            const auto x2 = vmulq_f32 (x, x);
-            auto a = vmlaq_f32 (constant (sineC3), x2, constant (sineC4));
-            a = vmlaq_f32 (constant (sineC2), x2, a);
-            a = vmlaq_f32 (constant (sineC1), x2, a);
-            const auto sine = vmulq_f32 (x, vmlaq_f32 (one, x2, a));
-
-            const auto hz = vmaxq_f32 (vld1q_f32 (freq + i), zero);
-            const auto h = vmulq_n_f32 (vmulq_n_f32 (hz, invSrOversample), pi);
-            const auto u = vmulq_f32 (h, h);
-            auto b = vmlsq_f32 (constant (scaleC4), u, constant (scaleC5));
-            b = vmlaq_f32 (constant (scaleC3), u, b);
-            b = vmlaq_f32 (constant (scaleC2), u, b);
-            b = vmlaq_f32 (constant (scaleC1), u, b);
-            const auto avg = vmlaq_f32 (zero, sine, vmlaq_f32 (one, u, b));
+            const auto hz = vld1q_f32 (freq + i);
+            const auto bits = vreinterpretq_u32_f32 (hz);
+            const auto most = vpmax_u32 (vget_low_u32 (bits), vget_high_u32 (bits));
+            if (vget_lane_u32 (vpmax_u32 (most, most), 0) > limitBits) break;
+            const auto advance = [&](int k, bool wrap) { return advancePhase (phase, (double) freq[i + k] * invSrOversampleD, wrap); };
+            float32x4_t c;
+            if (phase < room) c = float32x4_t { advance (0, false), advance (1, false), advance (2, false), advance (3, false) };
+            else c = float32x4_t { advance (0, true), advance (1, true), advance (2, true), advance (3, true) };
+            const auto avg = vmlaq_f32 (zero, sineOf (c), scaleOf (vmulq_n_f32 (hz, invSrOversample)));
             const auto mixed = vmulq_f32 (vmulq_n_f32 (avg, gain), vld1q_f32 (dst + i));
             vst1q_f32 (dst + i, vmulq_n_f32 (vmulq_n_f32 (mixed, oscVelGain), oscGain));
         }
         oscPhase = phase;
         return i;
+    }
+
+    // The triangle's correction width of updateOscStep.
+    static float32x4_t triWidthOf (float32x4_t f)
+    {
+        const auto constant = [](float x) { return vdupq_n_f32 (x); };
+        const auto one = constant (1000.0f);
+        const auto second = below (constant (2000.0f), f), third = below (constant (3000.0f), f);
+        const auto start = vaddq_f32 (vaddq_f32 (one, only (second, one)), only (third, one));
+        const auto u = divide (vsubq_f32 (f, start), vaddq_f32 (one, only (third, one)));
+        const auto base = vbslq_f32 (third, constant (triWidths[2]), vbslq_f32 (second, constant (triWidths[1]), constant (triWidths[0])));
+        const auto rise = vbslq_f32 (third, constant (triWidths[3] - triWidths[2]),
+                                     vbslq_f32 (second, constant (triWidths[2] - triWidths[1]), constant (triWidths[1] - triWidths[0])));
+        const auto between = vbslq_f32 (below (one, f), vmlaq_f32 (base, rise, u), constant (triWidths[0]));
+        return vbslq_f32 (below (f, constant (5000.0f)), between, constant (triWidths[3]));
+    }
+
+    // fundamentalGain for four pitches, and for both blends while the waveform
+    // moves. They share the logarithm and the place on the curves.
+    template <bool moving>
+    void gainsOf (const float* freq, float32x4_t f, float32x4_t& gain, float32x4_t& held) const
+    {
+        const auto constant = [](float x) { return vdupq_n_f32 (x); };
+        const auto one = constant (1.0f);
+        const auto bits = vreinterpretq_u32_f32 (vmaxq_f32 (constant (300.0f), vminq_f32 (f, constant (20000.0f))));
+        const auto exponent = vcvtq_f32_s32 (vsubq_s32 (vreinterpretq_s32_u32 (vshrq_n_u32 (bits, 23)), vdupq_n_s32 (127)));
+        const auto m = vreinterpretq_f32_u32 (vorrq_u32 (vandq_u32 (bits, vdupq_n_u32 (0x007fffffu)), vdupq_n_u32 (0x3f800000u)));
+        const auto z = divide (vsubq_f32 (m, one), vaddq_f32 (m, one));
+        const auto z2 = vmulq_f32 (z, z);
+        auto series = vmlaq_f32 (constant (1.0f / 7.0f), z2, constant (1.0f / 9.0f));
+        series = vmlaq_f32 (constant (0.2f), z2, series);
+        series = vmlaq_f32 (constant (1.0f / 3.0f), z2, series);
+        series = vmlaq_f32 (one, z2, series);
+        const auto lf = vmlaq_f32 (exponent, vmulq_n_f32 (z, 2.88539008f), series);
+
+        // The logarithm lies between 8 and 16. Compare it and read its
+        // quarter octave as an integer, with one transfer for both ends.
+        const auto bitsOf = vreinterpretq_u32_f32 (lf);
+        auto low = vpmin_u32 (vget_low_u32 (bitsOf), vget_high_u32 (bitsOf));
+        auto high = vpmax_u32 (vget_low_u32 (bitsOf), vget_high_u32 (bitsOf));
+        const auto ends = vreinterpret_u64_u32 (vtrn_u32 (vpmin_u32 (low, low), vpmax_u32 (high, high)).val[0]);
+        const uint64_t range = vget_lane_u64 (ends, 0);
+        const uint32_t first = (uint32_t) range, last = (uint32_t) (range >> 32);
+        const GainCurves& table = gainCurves();
+        const auto knot = [&](int i) { uint32_t b; std::memcpy (&b, &table.span.points[i].value, sizeof b); return b; };
+        int i = table.start[(first & 0x007fffffu) >> 18];
+        if (first > knot (i + 1)) ++i;
+        if (i < 7 && last > knot (i + 1))
+        {
+            // A knot falls between these pitches.
+            const float now[] = { fundamentalGain (blend, freq[0]), fundamentalGain (blend, freq[1]), fundamentalGain (blend, freq[2]), fundamentalGain (blend, freq[3]) };
+            gain = vld1q_f32 (now);
+            if (! moving) return;
+            const float before[] = { fundamentalGain (heldBlend, freq[0]), fundamentalGain (heldBlend, freq[1]), fundamentalGain (heldBlend, freq[2]), fundamentalGain (heldBlend, freq[3]) };
+            held = vld1q_f32 (before);
+            return;
+        }
+        const auto& span = table.span.points[i];
+        const auto t = divide (vmaxq_f32 (vsubq_f32 (lf, vld1q_dup_f32 (&span.value)), constant (0.0f)), vld1q_dup_f32 (&span.delta));
+        const auto lookup = [&](int curve) {
+            const auto p = vld1_f32 (&table.curves[curve].points[i].value);
+            return vmlaq_lane_f32 (vdupq_lane_f32 (p, 0), t, p, 1);
+        };
+        const auto gainOf = [&](const Blend& b) {
+            auto db = lookup (b.primaryCurve);
+            if (! b.single) db = vmlaq_n_f32 (vmulq_n_f32 (lookup (1), b.tri), db, b.primaryWeight);
+            const auto x = vmulq_n_f32 (db, 0.16609640f);
+            const auto octave = vcgeq_u32 (vreinterpretq_u32_f32 (vaddq_f32 (x, constant (0.5f))), vreinterpretq_u32_f32 (one));
+            const auto e = vsubq_f32 (x, only (octave, one));
+            auto g = vmlaq_f32 (constant (expC5), e, constant (expC6));
+            g = vmlaq_f32 (constant (expC4), e, g);
+            g = vmlaq_f32 (constant (expC3), e, g);
+            g = vmlaq_f32 (constant (expC2), e, g);
+            g = vmlaq_f32 (constant (expC1), e, g);
+            g = vmlaq_f32 (one, e, g);
+            return vaddq_f32 (g, only (octave, g));
+        };
+        gain = gainOf (blend);
+        if (moving) held = gainOf (heldBlend);
+    }
+
+    // The oscillator, four samples at a time. The phase advances in order and in
+    // double, everything else runs in lanes with the operations of updateOscStep
+    // and processOscillator. Only a sample within reach of a corner needs substeps.
+    // While the waveform moves, one pass renders both blends and glides between them.
+    template <bool moving>
+    __attribute__((noinline))
+    int renderGroups (float* dst, const float* freq, int count, float gainNow, float gainHeld)
+    {
+        const auto constant = [](float x) { return vdupq_n_f32 (x); };
+        const auto zero = constant (0.0f);
+        auto least = vld1q_f32 (freq), most = least;
+        for (int i = 4; i + 4 <= count; i += 4)
+        {
+            const auto f = vld1q_f32 (freq + i);
+            least = vminq_f32 (least, f);
+            most = vmaxq_f32 (most, f);
+        }
+        const auto low = vpmin_f32 (vget_low_f32 (least), vget_high_f32 (least)), high = vpmax_f32 (vget_low_f32 (most), vget_high_f32 (most));
+        const float lowest = vget_lane_f32 (vpmin_f32 (low, low), 0), highest = vget_lane_f32 (vpmax_f32 (high, high), 0);
+        // The last octave before Nyquist fades out in the scalar path.
+        if (! (lowest >= 0.0f && highest <= fadeStart)) return 0;
+
+        const Blend& before = moving ? heldBlend : blend;
+        const bool useSine = blend.sine > 0.0f || before.sine > 0.0f;
+        const bool useTri = blend.tri > 0.0f || before.tri > 0.0f;
+        const bool useSaw = blend.saw > 0.0f || before.saw > 0.0f;
+        const bool steady = lowest == highest;
+        const bool flat = highest <= std::min (blend.flatLimit, before.flatLimit);
+        auto curve = zero, heldCurve = zero;
+        if (flat)
+        {
+            curve = constant (fundamentalGain (blend, blend.flatLimit));
+            if (moving) heldCurve = constant (fundamentalGain (before, before.flatLimit));
+        }
+        auto scale = zero, triDt = zero, triMargin = zero, sawDt = zero, sawMargin = zero;
+        double inc0 = 0.0, inc1 = 0.0, inc2 = 0.0, inc3 = 0.0;
+        double phase = oscPhase;
+        const double room = roomFor (highest);
+        int i = 0;
+        for (; i + 4 <= count; i += 4)
+        {
+            if (i == 0 || ! steady)
+            {
+                inc0 = (double) freq[i] * invSrOversampleD;
+                inc1 = (double) freq[i + 1] * invSrOversampleD;
+                inc2 = (double) freq[i + 2] * invSrOversampleD;
+                inc3 = (double) freq[i + 3] * invSrOversampleD;
+                const auto hz = vld1q_f32 (freq + i);
+                const auto turns = vmulq_n_f32 (hz, invSrOversample);
+                if (useSine) scale = scaleOf (turns);
+                const auto width = vmulq_n_f32 (vmaxq_f32 (turns, constant (1.0e-6f)), (float) oversample);
+                if (useSaw)
+                {
+                    sawDt = vminq_f32 (vmulq_f32 (width, vmlaq_f32 (constant (0.79f), hz, constant (1.0f / 5600.0f))), constant (0.5f));
+                    sawMargin = vmlaq_f32 (sawDt, turns, constant (3.5f));
+                }
+                if (useTri)
+                {
+                    triDt = vminq_f32 (vmulq_f32 (width, highest <= 1000.0f ? constant (triWidths[0]) : triWidthOf (hz)), constant (0.5f));
+                    triMargin = vmlaq_f32 (triDt, turns, constant (3.5f));
+                }
+                if (! flat) gainsOf<moving> (freq + i, hz, curve, heldCurve);
+            }
+
+            const double phase0 = phase;
+            double phase1, phase2, phase3;
+            const auto advance = [&phase](double inc, bool wrap) { return advancePhase (phase, inc, wrap); };
+            float32x4_t centre;
+            if (phase < room)
+            {
+                const float a = advance (inc0, false); phase1 = phase;
+                const float b = advance (inc1, false); phase2 = phase;
+                const float c = advance (inc2, false); phase3 = phase;
+                centre = float32x4_t { a, b, c, advance (inc3, false) };
+            }
+            else
+            {
+                const float a = advance (inc0, true); phase1 = phase;
+                const float b = advance (inc1, true); phase2 = phase;
+                const float c = advance (inc2, true); phase3 = phase;
+                centre = float32x4_t { a, b, c, advance (inc3, true) };
+            }
+
+            // A linear ramp averages exactly to its centre.
+            auto sum = zero, held = zero;
+            if (useTri || useSaw)
+            {
+                const auto distance = vabdq_f32 (centre, constant (0.5f));
+                auto loopSaw = vdupq_n_u32 (0u), loopTri = loopSaw;
+                if (useSaw)
+                {
+                    loopSaw = below (vsubq_f32 (constant (0.5f), distance), sawMargin);
+                    const auto line = vreinterpretq_f32_u32 (vbicq_u32 (vreinterpretq_u32_f32 (vsubq_f32 (constant (1.0f), vaddq_f32 (centre, centre))), loopSaw));
+                    sum = vmlaq_n_f32 (sum, line, blend.saw * 8.0f);
+                    if (moving) held = vmlaq_n_f32 (held, line, before.saw * 8.0f);
+                }
+                if (useTri)
+                {
+                    loopTri = below (vabdq_f32 (distance, constant (0.25f)), triMargin);
+                    const auto up = vmulq_n_f32 (centre, 4.0f);
+                    auto line = vbslq_f32 (below (centre, constant (0.75f)), vsubq_f32 (constant (2.0f), up), vsubq_f32 (up, constant (4.0f)));
+                    line = vbslq_f32 (below (centre, constant (0.25f)), up, line);
+                    line = vreinterpretq_f32_u32 (vbicq_u32 (vreinterpretq_u32_f32 (line), loopTri));
+                    sum = vmlaq_n_f32 (sum, line, blend.tri * 8.0f);
+                    if (moving) held = vmlaq_n_f32 (held, line, before.tri * 8.0f);
+                }
+                if (vget_lane_u64 (vreinterpret_u64_u16 (vmovn_u32 (vorrq_u32 (loopSaw, loopTri))), 0))
+                {
+                    Group q;
+                    q.phase[0] = phase0; q.phase[1] = phase1; q.phase[2] = phase2; q.phase[3] = phase3;
+                    q.inc[0] = inc0; q.inc[1] = inc1; q.inc[2] = inc2; q.inc[3] = inc3;
+                    vst1q_f32 (q.triDt, triDt);
+                    vst1q_f32 (q.sawDt, sawDt);
+                    vst1q_f32 (q.sum, sum);
+                    if (moving) vst1q_f32 (q.held, held);
+                    vst1q_u32 (q.loopTri, loopTri);
+                    vst1q_u32 (q.loopSaw, loopSaw);
+                    sumEdges<moving> (q, 0, 4);
+                    sum = vld1q_f32 (q.sum);
+                    if (moving) held = vld1q_f32 (q.held);
+                }
+            }
+
+            const auto sine = useSine ? sineOf (centre) : zero;
+            const auto envelope = vld1q_f32 (dst + i);
+            const auto finish = [&](const Blend& b, float32x4_t edges, float32x4_t correction, float gain) {
+                const auto average = useSine ? vmulq_f32 (vmulq_n_f32 (sine, b.sine), scale) : zero;
+                const auto y = vmulq_f32 (vmlaq_n_f32 (average, edges, 1.0f / (float) oversample), correction);
+                return vmulq_n_f32 (vmulq_n_f32 (vmulq_f32 (y, envelope), oscVelGain), gain);
+            };
+            auto out = finish (blend, sum, curve, gainNow);
+            if (moving)
+            {
+                const auto earlier = finish (before, held, heldCurve, gainHeld);
+                out = vmlaq_f32 (earlier, tickRamp (i), vsubq_f32 (out, earlier));
+            }
+            vst1q_f32 (dst + i, out);
+        }
+        oscPhase = phase;
+        return i;
+    }
+
+    // Four samples' places in the current control tick, from 0 to 1.
+    float32x4_t tickRamp (int i) const
+    {
+        const float32x4_t steps = { 0.0f, 1.0f, 2.0f, 3.0f };
+        return vmulq_n_f32 (vaddq_f32 (vdupq_n_f32 ((float) (ctlPhase + i)), steps), 1.0f / controlBlockSize);
     }
 #endif
 
@@ -1462,7 +1798,7 @@ private:
 #endif
     int renderBassSine (float* dst, const float* freq, int count)
     {
-        const float limit = std::min (flatCompLimit, fadeStart);
+        const float limit = std::min (blend.flatLimit, fadeStart);
         const float gain = dbToGain (sineBassDb);
         int i = 0;
 #if defined(__arm__) && defined(__ARM_NEON) && !defined(__ARM_FEATURE_FMA)
@@ -1503,25 +1839,25 @@ private:
         // double before rounding so wraparound does not lose phase bits.
         const double mid = p0d + 4.5 * incD;
         const float centre = (float) (mid >= 1.0 ? mid - 1.0 : mid);
-        const float sineAvg = wSine > 0.0f ? wSine * sinUnitPhase (centre) * step.sineScale : 0.0f;
+        const float sineAvg = blend.sine > 0.0f ? blend.sine * sinUnitPhase (centre) * step.sineScale : 0.0f;
 
         float sum = 0.0f;
-        if (hasEdges)
+        if (blend.edges)
         {
             // A linear ramp averages exactly to its centre. Only the shapes
             // whose eight samples can reach a correction need substeps.
             const float distance = std::fabs (centre - 0.5f);
-            bool loopSaw = wSaw > 0.0f, loopTri = wTri > 0.0f;
+            bool loopSaw = blend.saw > 0.0f, loopTri = blend.tri > 0.0f;
             if (loopSaw && 0.5f - distance >= step.sawMargin)
             {
-                sum = wSaw * 8.0f * (1.0f - 2.0f * centre);
+                sum = blend.saw * 8.0f * (1.0f - 2.0f * centre);
                 loopSaw = false;
             }
             if (loopTri && std::fabs (distance - 0.25f) >= step.triMargin)
             {
                 const float ramp = centre < 0.25f ? 4.0f * centre :
                                    (centre < 0.75f ? 2.0f - 4.0f * centre : 4.0f * centre - 4.0f);
-                sum += wTri * 8.0f * ramp;
+                sum += blend.tri * 8.0f * ramp;
                 loopTri = false;
             }
             if (loopSaw || loopTri)
@@ -1532,67 +1868,77 @@ private:
     }
 
     // Fundamental-level correction in dB, interpolated over log2(frequency) between the measured points.
-    float fundamentalGain (float freq) const
+    struct GainCurves
     {
-        alignas (32) static constexpr float knots[] = { 8.2288187f, 9.9657843f, 11.5507468f, 12.2877124f, 12.9657843f, 13.5507468f, 13.9657843f, 14.2877124f }; // log2 of 300..20000 Hz
-        static constexpr float sineDb[] = { sineBassDb, sineBassDb, 0.06f, 0.06f, 0.06f, 0.07f, 0.11f, 0.18f };
-        static constexpr float triDb[]  = { 0.06f, 0.06f, 0.43f, 0.94f, 1.33f, 2.74f, 5.12f, 7.91f };
-        static constexpr float sawDb[]  = { 0.15f, 0.42f, 1.56f, 3.43f, 5.21f, 7.10f, 7.15f, 7.21f };
-        // Each quarter octave from log2 8 to 14.5 contains at most
-        // one boundary. Build the starting intervals from the knots.
-        struct Index { unsigned char start[26]; };
-        alignas (32) static constexpr auto segments = [] {
-            Index index {};
-            for (int j = 0; j < 26; ++j)
-                while (index.start[j] < 6 && 8.0f + 0.25f * (float) j > knots[index.start[j] + 1])
-                    ++index.start[j];
-            return index;
-        }();
-        const float lf = fastLog2 (std::max (300.0f, std::min (freq, 20000.0f)));
-        // Below the 3 kHz knot, sine and triangle each have just
-        // one slope after their flat bass segment. No table fetches or
-        // octave shift are needed for the sub-decibel correction.
-        if (singleWave && primaryCurve < 2 && lf <= knots[2])
-        {
-            const float t = std::max (lf - knots[1], 0.0f) / (knots[2] - knots[1]);
-            const float sine = sineDb[1] + (sineDb[2] - sineDb[1]) * t;
-            const float tri = triDb[1] + (triDb[2] - triDb[1]) * t;
-            return exp2Fraction ((primaryCurve == 1 ? tri : sine) * 0.16609640f);
-        }
-        int i = segments.start[(int) (lf * 4.0f) - 32];
-        if (lf > knots[i + 1]) ++i;
-
         // Keep a gain and its slope together. One 32-byte line
         // covers four intervals. The last interval has unit width.
         struct Curve
         {
             struct { float value, delta; } points[8];
         };
-        static constexpr auto curve = [] (const float* values, float last = 0.0f) {
-            Curve result {};
-            for (int k = 0; k < 8; ++k)
-            {
-                result.points[k].value = values[k];
-                if (k < 7) result.points[k].delta = values[k + 1] - values[k];
-            }
-            result.points[7].delta = last;
-            return result;
-        };
-        alignas (32) static constexpr Curve curves[] = { curve (sineDb), curve (triDb), curve (sawDb) };
-        alignas (32) static constexpr auto span = curve (knots, 1.0f);
-        const float t = std::max (lf - knots[i], 0.0f) / span.points[i].delta;
-        const auto lookup = [=](const Curve& c) { return c.points[i].value + c.points[i].delta * t; };
+        Curve curves[3], span; // sine, triangle, saw; and the knots
+        // Each quarter octave from log2 8 to 14.5 contains at most
+        // one boundary. Build the starting intervals from the knots.
+        unsigned char start[26];
+    };
+
+    static const GainCurves& gainCurves()
+    {
+        alignas (32) static constexpr GainCurves table = [] {
+            constexpr float knots[] = { 8.2288187f, 9.9657843f, 11.5507468f, 12.2877124f, 12.9657843f, 13.5507468f, 13.9657843f, 14.2877124f }; // log2 of 300..20000 Hz
+            constexpr float sineDb[] = { sineBassDb, sineBassDb, 0.06f, 0.06f, 0.06f, 0.07f, 0.11f, 0.18f };
+            constexpr float triDb[]  = { 0.06f, 0.06f, 0.43f, 0.94f, 1.33f, 2.74f, 5.12f, 7.91f };
+            constexpr float sawDb[]  = { 0.15f, 0.42f, 1.56f, 3.43f, 5.21f, 7.10f, 7.15f, 7.21f };
+            GainCurves t {};
+            const auto fill = [] (GainCurves::Curve& c, const float* values, float last) {
+                for (int k = 0; k < 8; ++k)
+                {
+                    c.points[k].value = values[k];
+                    c.points[k].delta = k < 7 ? values[k + 1] - values[k] : last;
+                }
+            };
+            fill (t.curves[0], sineDb, 0.0f);
+            fill (t.curves[1], triDb, 0.0f);
+            fill (t.curves[2], sawDb, 0.0f);
+            fill (t.span, knots, 1.0f);
+            for (int j = 0; j < 26; ++j)
+                while (t.start[j] < 6 && 8.0f + 0.25f * (float) j > knots[t.start[j] + 1])
+                    ++t.start[j];
+            return t;
+        }();
+        return table;
+    }
+
+    static float fundamentalGain (const Blend& b, float freq)
+    {
+        const GainCurves& table = gainCurves();
+        const auto& knots = table.span.points;
+        const float lf = fastLog2 (std::max (300.0f, std::min (freq, 20000.0f)));
+        // Below the 3 kHz knot, sine and triangle each have just
+        // one slope after their flat bass segment. No table search or
+        // octave shift is needed for the sub-decibel correction.
+        if (b.single && b.primaryCurve < 2 && lf <= knots[2].value)
+        {
+            const float t = std::max (lf - knots[1].value, 0.0f) / knots[1].delta;
+            const auto& p = table.curves[b.primaryCurve].points[1];
+            return exp2Fraction ((p.value + p.delta * t) * 0.16609640f);
+        }
+        int i = table.start[(int) (lf * 4.0f) - 32];
+        if (lf > knots[i + 1].value) ++i;
+
+        const float t = std::max (lf - knots[i].value, 0.0f) / knots[i].delta;
+        const auto lookup = [&, i, t] (int curve) { const auto& p = table.curves[curve].points[i]; return p.value + p.delta * t; };
 #if defined(__arm__) && !defined(__ARM_FEATURE_FMA)
         // ARMv7 VFPv3 rounds both products separately.
-        float db = lookup (curves[primaryCurve]);
-        if (! singleWave) db = wTri * lookup (curves[1]) + primaryWeight * db;
+        float db = lookup (b.primaryCurve);
+        if (! b.single) db = b.tri * lookup (1) + b.primaryWeight * db;
 #else
         // Preserve the original accumulation order when a compiler
         // can fuse the second product with the running sum.
         float db = 0.0f;
-        if (wSine > 0.0f) db += wSine * lookup (curves[0]);
-        if (wTri > 0.0f)  db += wTri * lookup (curves[1]);
-        if (wSaw > 0.0f)  db += wSaw * lookup (curves[2]);
+        if (b.sine > 0.0f) db += b.sine * lookup (0);
+        if (b.tri > 0.0f)  db += b.tri * lookup (1);
+        if (b.saw > 0.0f)  db += b.saw * lookup (2);
 #endif
         // All corrections are positive and at most 7.91 dB. The
         // nearest octave is 0 or 1. Use fastExp2's exact rounding.
@@ -1733,6 +2079,216 @@ private:
         vst1_f32 (eqZ2, z2);
     }
 
+    // The chain of the mixers below, one stage at a time over the span and in
+    // place: the filter and the equalizer feed back from sample to sample and
+    // take one lane per channel, the drive and the gains take four samples.
+    // With `gliding`, the weights of each stage move through the control tick.
+    template <bool stereo, bool gliding>
+    void addNoise (float* outL, float* outR, int count, const float* noiseGain)
+    {
+        uint32x2_t rng = { noiseStateL, noiseStateR };
+        float32x2_t ic1 = vld1_f32 (nfZ1), ic2 = vld1_f32 (nfZ2);
+        const auto one = vdup_n_f32 (1.0f);
+        const auto damping = vld1_dup_f32 (&svfDamping);
+        const auto a2 = vld1_dup_f32 (&svfA2);
+        const auto g = vld1_dup_f32 (&svfG);
+        const auto seed = vdup_n_u32 (1013904223u), factor = vdup_n_u32 (1664525u);
+        float32x4_t weights = { svfCIn, svfCV1, svfCV2, 0.0f }, first = weights, change = weights;
+        auto t = vdup_n_f32 ((float) ctlPhase * (1.0f / controlBlockSize));
+        const auto tick = vdup_n_f32 (1.0f / controlBlockSize);
+        if (gliding)
+        {
+            first = float32x4_t { held.input, held.band, held.low, 0.0f };
+            change = vsubq_f32 (vmulq_n_f32 (weights, noiseFiltGain), first);
+        }
+        for (int i = 0; i < count; ++i)
+        {
+            rng = vmla_u32 (seed, rng, factor);
+            const auto noise = vsub_f32 (vcvt_n_f32_u32 (vshr_n_u32 (rng, 9), 22), one);
+            const auto delta = vmul_f32 (vmls_f32 (vsub_f32 (noise, ic2), ic1, damping), a2);
+            const auto v1 = vadd_f32 (ic1, delta);
+            const auto lowDelta = vmul_f32 (v1, g);
+            const auto v2 = vadd_f32 (ic2, lowDelta);
+            ic1 = vadd_f32 (ic1, vadd_f32 (delta, delta));
+            ic2 = vadd_f32 (ic2, vadd_f32 (lowDelta, lowDelta));
+            if (gliding)
+            {
+                weights = vmlaq_lane_f32 (first, change, t, 0);
+                t = vadd_f32 (t, tick);
+            }
+            auto filtered = vmul_lane_f32 (noise, vget_low_f32 (weights), 0);
+            filtered = vmla_lane_f32 (filtered, v1, vget_low_f32 (weights), 1);
+            filtered = vmla_lane_f32 (filtered, v2, vget_high_f32 (weights), 0);
+            const auto x = vmla_f32 (vld1_dup_f32 (outL + i), filtered, vld1_dup_f32 (noiseGain + i));
+            vst1_lane_f32 (outL + i, x, 0);
+            if (stereo) vst1_lane_f32 (outR + i, x, 1);
+        }
+        vst1_lane_u32 (&noiseStateL, rng, 0);
+        vst1_lane_f32 (&nfZ1[0], ic1, 0);
+        vst1_lane_f32 (&nfZ2[0], ic2, 0);
+        if (! stereo) return;
+        vst1_lane_u32 (&noiseStateR, rng, 1);
+        vst1_lane_f32 (&nfZ1[1], ic1, 1);
+        vst1_lane_f32 (&nfZ2[1], ic2, 1);
+    }
+
+    // Both drive modes are one curve with different constants. A factor of
+    // one and a negated offset round like the operations they stand for.
+    struct Drive
+    {
+        float32x4_t input, limit, lowest, curve, offset, gain;
+        explicit Drive (const Shaper& s)
+        {
+            const bool strong = s.mode == DriveMode::strong;
+            input = vdupq_n_f32 (strong ? s.drive : 1.0f);
+            limit = vdupq_n_f32 (strong ? 1.0f : s.limit);
+            lowest = vdupq_n_f32 (strong ? -1.0f : -s.limit); // the SP-16 compiler negates vectors one lane at a time
+            curve = vdupq_n_f32 (strong ? 1.0f : s.drive);
+            offset = vdupq_n_f32 (strong ? 11.0f / 27.0f : -s.bias);
+            gain = vdupq_n_f32 (strong ? s.correction : s.gain);
+        }
+        float32x4_t operator() (float32x4_t in) const
+        {
+            const auto biased = vsubq_f32 (vmulq_f32 (in, input), vdupq_n_f32 (1.0f / 3.0f));
+            const auto xc = vmaxq_f32 (lowest, vminq_f32 (biased, limit));
+            const auto bend = vmlsq_f32 (vabsq_f32 (xc), xc, xc);
+            const auto shaped = vmlaq_f32 (offset, xc, vmlaq_f32 (vdupq_n_f32 (1.0f), bend, curve));
+            return vmulq_n_f32 (vmulq_f32 (shaped, gain), 0.303f);
+        }
+    };
+
+    template <bool gliding>
+    void distort (float* x, int count) const
+    {
+        const Drive now (shaper), before (gliding ? heldShaper : shaper);
+        int i = 0;
+        for (; i + 4 <= count; i += 4)
+        {
+            const auto dry = vld1q_f32 (x + i);
+            const auto in = vmulq_n_f32 (dry, 1.0f / 0.303f);
+            auto out = gliding && shaper.mode == DriveMode::dry ? dry : now (in);
+            if (gliding)
+            {
+                const auto earlier = heldShaper.mode == DriveMode::dry ? dry : before (in);
+                out = vmlaq_f32 (earlier, tickRamp (i), vsubq_f32 (out, earlier));
+            }
+            vst1q_f32 (x + i, out);
+        }
+        for (; i < count; ++i)
+        {
+            const float out = applyDistortion (x[i]);
+            if (! gliding) x[i] = out;
+            else
+            {
+                const float earlier = applyDistortion (x[i], heldShaper);
+                x[i] = earlier + (float) (ctlPhase + i) * (1.0f / controlBlockSize) * (out - earlier);
+            }
+        }
+    }
+
+    // While the equalizer glides, its coefficients for every sample of the tick.
+    struct EqSweep
+    {
+        float wet[controlBlockSize], step[controlBlockSize], damping[controlBlockSize], a2[controlBlockSize];
+    };
+
+    __attribute__((noinline))
+    void sweepEq (EqSweep& e, int count) const
+    {
+        const auto constant = [](float x) { return vdupq_n_f32 (x); };
+        const Gains now = gains();
+        const auto wet = constant (held.wet), wetChange = constant (now.wet - held.wet);
+        const auto g = constant (held.eqG), gChange = constant (now.eqG - held.eqG);
+        const auto damp = constant (held.eqDamping), dampChange = constant (now.eqDamping - held.eqDamping);
+        for (int i = 0; i < count; i += 4)
+        {
+            const auto t = tickRamp (i);
+            vst1q_f32 (e.wet + i, vmlaq_f32 (wet, t, wetChange));
+            if (! eqSweeps) continue;
+            const auto gt = vmlaq_f32 (g, t, gChange), dt = vmlaq_f32 (damp, t, dampChange);
+            vst1q_f32 (e.step + i, vaddq_f32 (gt, gt));
+            vst1q_f32 (e.damping + i, dt);
+            vst1q_f32 (e.a2 + i, divide (gt, vmlaq_f32 (constant (1.0f), gt, dt)));
+        }
+    }
+
+    template <bool stereo, bool gliding, bool sweeping>
+    void equalize (float* outL, float* outR, int count, const EqSweep* sweep)
+    {
+        float32x2_t z1 = vld1_f32 (eqZ1), z2 = vld1_f32 (eqZ2);
+        auto damping = vld1_dup_f32 (&eqDamping), a2 = vld1_dup_f32 (&eqA2);
+        auto step = vld1_dup_f32 (&eqStep), wet = vld1_dup_f32 (&eqWet);
+        for (int i = 0; i < count; ++i)
+        {
+            if (gliding) wet = vld1_dup_f32 (sweep->wet + i);
+            if (sweeping)
+            {
+                damping = vld1_dup_f32 (sweep->damping + i);
+                a2 = vld1_dup_f32 (sweep->a2 + i);
+                step = vld1_dup_f32 (sweep->step + i);
+            }
+            auto x = vld1_dup_f32 (outL + i);
+            if (stereo) x = vld1_lane_f32 (outR + i, x, 1);
+            const auto delta = vmul_f32 (vmls_f32 (vsub_f32 (x, z2), z1, damping), a2);
+            const auto band = vadd_f32 (z1, delta);
+            z1 = vadd_f32 (z1, vadd_f32 (delta, delta));
+            z2 = vmla_f32 (z2, band, step);
+            x = vmla_f32 (x, band, wet);
+            vst1_lane_f32 (outL + i, x, 0);
+            if (stereo) vst1_lane_f32 (outR + i, x, 1);
+        }
+        // Mirror the mono history for stereo edits.
+        vst1_f32 (eqZ1, stereo ? z1 : vdup_lane_f32 (z1, 0));
+        vst1_f32 (eqZ2, stereo ? z2 : vdup_lane_f32 (z2, 0));
+    }
+
+    static void scaleTo (float* out, const float* in, int count, float gain)
+    {
+        int i = 0;
+        for (; i + 4 <= count; i += 4) vst1q_f32 (out + i, vmulq_n_f32 (vld1q_f32 (in + i), gain));
+        for (; i < count; ++i) out[i] = in[i] * gain;
+    }
+
+    // The oscillator is already in outL.
+    template <bool stereo, bool gliding>
+    __attribute__((noinline))
+    void mixStages (float* outL, float* outR, int count, int noiseCount, const float* noiseGain)
+    {
+        addNoise<stereo, gliding> (outL, outR, noiseCount, noiseGain);
+        // The settled mixers add a silent noise part, which turns -0 into 0.
+        if (! gliding && shaper.mode == DriveMode::dry)
+            for (int i = noiseCount; i < count; ++i) outL[i] += 0.0f;
+        if (stereo) std::copy (outL + noiseCount, outL + count, outR + noiseCount);
+        if (gliding && shaperGlides)
+        {
+            distort<true> (outL, count);
+            if (stereo) distort<true> (outR, count);
+        }
+        else if (shaper.mode != DriveMode::dry)
+        {
+            distort<false> (outL, count);
+            if (stereo) distort<false> (outR, count);
+        }
+        if (eqOn)
+        {
+            if (gliding && (eqSweeps || held.wet != eqWet))
+            {
+                EqSweep sweep;
+                sweepEq (sweep, count);
+                if (eqSweeps) equalize<stereo, true, true> (outL, outR, count, &sweep);
+                else equalize<stereo, true, false> (outL, outR, count, &sweep);
+            }
+            else equalize<stereo, false, false> (outL, outR, count, nullptr);
+        }
+        else if (gliding && ! stereo)
+        {
+            eqZ1[1] = eqZ1[0];
+            eqZ2[1] = eqZ2[0];
+        }
+        scaleTo (outR, stereo ? outR : outL, count, gainR);
+        scaleTo (outL, outL, count, gainL);
+    }
+
     // The same octave reduction and polynomial as fastExp2, four
     // independent pitch samples at a time. No horizontal rounding.
     static float32x4_t pitchRatios (float32x4_t octaves)
@@ -1750,6 +2306,36 @@ private:
         p = vmlaq_f32 (vdupq_n_f32 (expC1), f, p);
         p = vmlaq_f32 (vdupq_n_f32 (1.0f), f, p);
         return vreinterpretq_f32_s32 (vaddq_s32 (vreinterpretq_s32_f32 (p), vshlq_n_s32 (i, 23)));
+    }
+#endif
+
+#if defined(__arm__) && defined(__ARM_NEON)
+    // A pitch or depth edit in flight. The poles run in order, and only a
+    // control that moves needs one. Returns the samples done, four at a time.
+    __attribute__((noinline))
+    int glideFrequencies (float* freq, int oscCount)
+    {
+        const int groups = oscCount & ~3;
+        const float freqTarget = params.oscFreqHz;
+        const bool turning = sFreq != freqTarget;
+        float base[renderCapacity];
+        if (turning)
+            for (int i = 0; i < groups; ++i) base[i] = smoothPitch (sFreq, freqTarget) * noteTranspose;
+        if (sModAmt != modAmtTarget)
+            for (int i = 0; i < groups; ++i) freq[i] *= smoothPitch (sModAmt, modAmtTarget) * modVelGain;
+        else
+        {
+            const float depth = modAmtTarget * modVelGain;
+            for (int i = 0; i < groups; ++i) freq[i] *= depth;
+        }
+        auto hz = vdupq_n_f32 (freqTarget * noteTranspose);
+        const auto octave = vdupq_n_f32 (1.0f / 12.0f);
+        for (int i = 0; i < groups; i += 4)
+        {
+            if (turning) hz = vld1q_f32 (base + i);
+            vst1q_f32 (freq + i, vmulq_f32 (pitchRatios (vmulq_f32 (vld1q_f32 (freq + i), octave)), hz));
+        }
+        return groups;
     }
 #endif
 
@@ -1785,6 +2371,9 @@ private:
             }
 #endif
         }
+#if defined(__arm__) && defined(__ARM_NEON)
+        else if (oscCount >= 4 && neonMode()) i = glideFrequencies (freq, oscCount);
+#endif
         for (; i < oscCount; ++i)
         {
             if (moving)
@@ -1826,6 +2415,7 @@ private:
                         gainR = levelGain * panRGain;
                         findGlides (before);
                     }
+                    else settle();
                 }
             }
             // With no edit in flight, two ticks share the same coefficients.
@@ -1851,6 +2441,7 @@ private:
             }
             if (ctlPhase == 0 && (balanceOnly || liveEdit))
             {
+                edited = false;
                 if constexpr (balanceOnly) smoothBalance (sPan, params.pan, smoothCoefBlock);
                 else advanceControlTick();
             }
@@ -1895,13 +2486,67 @@ private:
     void glide (float* dst, int n, float from, float to) const
     {
         const float slope = (to - from) / controlBlockSize;
-        for (int i = 0; i < n; ++i)
+        int i = 0;
+#if defined(__arm__) && defined(__ARM_NEON) && !defined(__ARM_FEATURE_FMA)
+        if (n >= 4 && neonMode())
+            for (auto steps = tickSteps(); i + 4 <= n; i += 4, steps = vaddq_f32 (steps, vdupq_n_f32 (4.0f)))
+                vst1q_f32 (dst + i, vmulq_f32 (vld1q_f32 (dst + i), vmlaq_n_f32 (vdupq_n_f32 (from), steps, slope)));
+#endif
+        for (; i < n; ++i)
             dst[i] *= from + (float) (ctlPhase + i) * slope;
     }
+
+#if defined(__arm__) && defined(__ARM_NEON) && !defined(__ARM_FEATURE_FMA)
+    float32x4_t tickSteps() const
+    {
+        const float32x4_t steps = { 0.0f, 1.0f, 2.0f, 3.0f };
+        return vaddq_f32 (vdupq_n_f32 ((float) ctlPhase), steps);
+    }
+
+    // Both channels through their pan and level in one pass. A gain at
+    // rest is a ramp without a slope.
+    void rampOutputs (float* outL, float* outR, int n) const
+    {
+        const auto slope = [](float from, float to) { return (to - from) / controlBlockSize; };
+        const float32x4_t slopes = { slope (held.panL, panLGain), slope (held.panR, panRGain), slope (held.level, levelGain), 0.0f };
+        const auto left = vdupq_n_f32 (held.panL), right = vdupq_n_f32 (held.panR), loudness = vdupq_n_f32 (held.level);
+        auto steps = tickSteps();
+        for (int i = 0; i < n; i += 4, steps = vaddq_f32 (steps, vdupq_n_f32 (4.0f)))
+        {
+            const auto level = vmlaq_lane_f32 (loudness, steps, vget_high_f32 (slopes), 0);
+            const auto l = vmulq_f32 (vld1q_f32 (outL + i), vmlaq_lane_f32 (left, steps, vget_low_f32 (slopes), 0));
+            const auto r = vmulq_f32 (vld1q_f32 (outR + i), vmlaq_lane_f32 (right, steps, vget_low_f32 (slopes), 1));
+            vst1q_f32 (outL + i, vmulq_f32 (l, level));
+            vst1q_f32 (outR + i, vmulq_f32 (r, level));
+        }
+    }
+#endif
 
     int renderGainRamp (float* outL, float* outR, int n)
     {
         const bool panning = held.panL != panLGain || held.panR != panRGain;
+#if defined(__arm__) && defined(__ARM_NEON) && !defined(__ARM_FEATURE_FMA)
+        // A whole number of vectors, all of it inside the span.
+        if ((n & 3) == 0 && outL != outR && neonMode())
+        {
+            gainL = gainR = 1.0f;
+            const int rendered = renderBlock (outL, outR, n);
+            gainL = levelGain * panLGain;
+            gainR = levelGain * panRGain;
+            const int whole = (rendered + 3) & ~3;
+            rampOutputs (outL, outR, whole);
+            if (! active)
+            {
+                // The silence that ends a hit stays 0. Near hard right a gain
+                // can round to just below zero and would make it -0. Only a
+                // moving pan reaches the last sample.
+                const int silent = rendered - (panning ? 0 : 1);
+                std::fill (outL + silent, outL + whole, 0.0f);
+                std::fill (outR + silent, outR + whole, 0.0f);
+            }
+            return rendered;
+        }
+#endif
         gainL = panning ? 1.0f : panLGain;
         gainR = panning ? 1.0f : panRGain;
         const int rendered = renderBlock (outL, outR, n);
@@ -2034,8 +2679,12 @@ private:
     void renderWave (float* dst, const float* freq, int count)
     {
         int i = 0;
-        if (! hasEdges && count && freq[0] <= flatCompLimit)
+        if (! blend.edges && count && freq[0] <= blend.flatLimit)
             i = renderBassSine (dst, freq, count);
+#if defined(__arm__) && defined(__ARM_NEON) && !defined(__ARM_FEATURE_FMA)
+        if (count - i >= 4 && neonMode())
+            i += renderGroups<false> (dst + i, freq + i, count - i, oscGain, 0.0f);
+#endif
         const float velocity = oscVelGain, gain = oscGain;
         for (; i < count; ++i)
             dst[i] = processOscillator (freq[i]) * dst[i] * velocity * gain;
@@ -2047,18 +2696,28 @@ private:
 #endif
     void renderWaveGlide (float* dst, const float* freq, int count, float mixGain)
     {
+        int first = 0;
+#if defined(__arm__) && defined(__ARM_NEON) && !defined(__ARM_FEATURE_FMA)
+        if (count >= 4 && neonMode())
+            first = renderGroups<true> (dst, freq, count, blend.norm * mixGain, heldBlend.norm * mixGain);
+#endif
+        dst += first;
+        freq += first;
+        count -= first;
+        if (! count) return;
         float earlier[controlBlockSize]; // a live edit renders no more than one tick at a time
         std::copy (dst, dst + count, earlier);
         const double phase = oscPhase;
-        setWave (heldWave);
-        oscGain = oscNorm * mixGain;
+        const Blend target = blend;
+        useBlend (heldBlend);
+        oscGain = blend.norm * mixGain;
         renderWave (earlier, freq, count);
         oscPhase = phase;
-        setWave (controlKey.wave);
-        oscGain = oscNorm * mixGain;
+        useBlend (target);
+        oscGain = blend.norm * mixGain;
         renderWave (dst, freq, count);
         for (int i = 0; i < count; ++i)
-            dst[i] = earlier[i] + (float) (ctlPhase + i) * (1.0f / controlBlockSize) * (dst[i] - earlier[i]);
+            dst[i] = earlier[i] + (float) (ctlPhase + first + i) * (1.0f / controlBlockSize) * (dst[i] - earlier[i]);
     }
 
     int renderBlock (float* outL, float* outR, int numSamples)
@@ -2079,7 +2738,7 @@ private:
         renderFrequencies (freq, oscCount);
         const float oscTarget = oscGain, noiseTarget = noiseScale;
         const bool glideOsc = sourceGlides && held.oscMix != oscMixGain;
-        if (glideOsc) oscGain = oscNorm; // the mix is applied below
+        if (glideOsc) oscGain = blend.norm; // the mix is applied below
         if (oscGain == 0.0f)
         {
             // Preserve the phase a mix edit may reveal. No waveform,
@@ -2122,11 +2781,24 @@ private:
         }
         active = oscEnv.decayLeft > 0 || ! noiseEnv.done;
 
+        const bool stereo = params.noiseStereo || stereoWidth != 0;
+        const bool changingWidth = stereoWidth != (params.noiseStereo ? stereoRamp : 0);
+#if defined(__arm__) && defined(__ARM_NEON) && !defined(__ARM_FEATURE_FMA)
+        // The stages write one output before they read the other. A settled stereo
+        // or clean sound is quicker in one loop.
+        const bool staged = chainGlides || (! stereo && (eqOn || shaper.mode != DriveMode::dry));
+        if (staged && count >= 4 && ! changingWidth && outL != outR && neonMode())
+        {
+            if (! chainGlides) mixStages<false, false> (outL, outR, count, noiseCount, noiseGain);
+            else if (stereo) mixStages<true, true> (outL, outR, count, noiseCount, noiseGain);
+            else mixStages<false, true> (outL, outR, count, noiseCount, noiseGain);
+        }
+        else
+#endif
         if (chainGlides)
             mixGliding (outL, outR, count, noiseCount, oscillator, noiseGain);
-        else if (params.noiseStereo || stereoWidth != 0)
+        else if (stereo)
         {
-            const bool changingWidth = stereoWidth != (params.noiseStereo ? stereoRamp : 0);
             int i = 0;
 #if defined(__arm__) && defined(__ARM_NEON)
             // Preserve the vector path through the last noise sample, even
@@ -2207,7 +2879,7 @@ private:
     float invSrOversample = 1.0f / (44100.0f * 8.0f);
     float maxOscFreq = 44100.0f * 64.0f;
     float fadeStart = 21168.0f, fadeDenom = 882.0f; // set in prepare()
-    float compCacheF = -1.0f, compCacheGain = 1.0f, flatCompLimit = 999.0f;
+    float compCacheF = -1.0f, compCacheGain = 1.0f;
     double invSrOversampleD = 1.0 / (44100.0 * 8.0);
     float smoothCoefBlock = 0.01f;
     int stereoWidth = 0, stereoRamp = 67;
@@ -2220,7 +2892,8 @@ private:
     ControlKey controlKey {};
     bool controlKeyValid = false;
     bool firstTick = true, liveEdit = false, panOnly = false;
-    float wSine = 1.0f, wTri = 0.0f, wSaw = 0.0f, oscNorm = 0.303f;
+    bool edited = false; // since the last tick step
+    Blend blend, heldBlend; // heldBlend is valid while waveGlides
     float svfCIn = 0.0f, svfCV1 = 0.0f, svfCV2 = 1.0f;
     double oscPhase = 0.0;
     double modEnv = 0.0;
@@ -2258,14 +2931,10 @@ private:
 
     float modAmtTarget = 0.0f;
     float oscGain = 0.0f, noiseScale = 0.0f, gainL = 1.0f, gainR = 1.0f;
-    float primaryWeight = 1.0f;
-    unsigned char primaryCurve = 0;
-    bool singleWave = true;
-    bool hasEdges = false, eqOn = false, eqEnding = false;
+    bool eqOn = false, eqEnding = false;
     bool outputGlides = false, sourceGlides = false, chainGlides = false, shaperGlides = false, waveGlides = false;
     bool eqSweeps = false; // valid while chainGlides
     Gains held {};
-    float heldWave = 0.0f;
 
     float smoothCoef = 0.01f;
     float sFreq = 100.0f, sModAmt = 0.0f, sModRate = 353.33f;
