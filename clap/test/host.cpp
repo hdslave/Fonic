@@ -24,7 +24,9 @@ constexpr clap_id kCount = 33;
 
 struct Fonic
 {
-    clap_host_t host{CLAP_VERSION_INIT, this, "host", "test", "", "0", extension, nothing, nothing, nothing};
+    clap_host_t host{CLAP_VERSION_INIT, this, "host", "test", "", "0", extension, nothing, nothing, [](const clap_host_t* h) { static_cast<Fonic*>(h->host_data)->callback = true; }};
+    bool callback = false;                  // the plug-in asked for on_main_thread
+    clap_param_rescan_flags rescans = 0;    // what it asked the host to read again
     const clap_plugin_t* p;
     const clap_plugin_params_t* params;
     const clap_plugin_state_t* states;
@@ -41,6 +43,9 @@ struct Fonic
     static const void* extension(const clap_host_t*, const char* id)
     {
         static const clap_host_remote_controls_t pages = {nothing, [](const clap_host_t* h, clap_id page) { static_cast<Fonic*>(h->host_data)->page = page; }};
+        static const clap_host_params_t values = {[](const clap_host_t* h, clap_param_rescan_flags flags) { static_cast<Fonic*>(h->host_data)->rescans |= flags; },
+                                                  [](const clap_host_t*, clap_id, clap_param_clear_flags) {}, nothing};
+        if (! std::strcmp(id, CLAP_EXT_PARAMS)) return &values;
         return std::strcmp(id, CLAP_EXT_REMOTE_CONTROLS) ? nullptr : &pages;
     }
     template <class T> void get(const T*& e, const char* id) { e = static_cast<const T*>(p->get_extension(p, id)); }
@@ -106,6 +111,17 @@ struct Fonic
         e.value = v;
         in.push_back(e);
         run();
+    }
+    // The host's next idle moment: what the plug-in wants read again.
+    clap_param_rescan_flags idle()
+    {
+        rescans = 0;
+        if (callback)
+        {
+            callback = false;
+            p->on_main_thread(p);
+        }
+        return rescans;
     }
     double value(clap_id id) const
     {
@@ -204,7 +220,7 @@ void valueText()
         {kOscFreq, "440", "440.0 Hz"}, {kOscFreq, "1.5k", "1.50 kHz"}, {kOscFreq, " 2 KHZ ", "2.00 kHz"}, {kOscFreq, "5", "20.0 Hz"},
         {6, "1.2 s", "1.20 s"}, {6, "250", "250.0 ms"}, {kLevel, "-6", "-6.0 dB"}, {kLevel, "-200 dB", "-60.0 dB"},
         {19, "l25", "L25"}, {19, "50", "R50"}, {19, "c", "C"}, {14, "30 %", "30 %"}, {kModShape, "sine", "Sine"},
-        {kKey, "f#", "F#"}, {kScale, "locrian", "Locrian"}, {kOscSnap, "ON", "On"}, {kOscDegrees, "135", "1-3-5--"}};
+        {kModRate, "0", "Hold"}, {kModRate, "hold", "Hold"}, {kModRate, "0 Hz", "0.0 Hz"}, {kKey, "f#", "F#"}, {kScale, "locrian", "Locrian"}, {kOscSnap, "ON", "On"}, {kOscDegrees, "135", "1-3-5--"}};
     for (const auto& t : kTyped)
     {
         double v = NAN;
@@ -230,6 +246,36 @@ void valueText()
     CHECK(f.text(kModAmount, 1) == "+48.0 st" && f.text(kModRate, 1) == "2.00 kHz", "Sine: %s, %s", f.text(kModAmount, 1).c_str(), f.text(kModRate, 1).c_str());
     f.set(kModShape, 2);
     CHECK(f.text(kModAmount, 0) == "-48.0 st" && f.text(kModRate, 1) == "20.00 kHz", "Random: %s, %s", f.text(kModAmount, 0).c_str(), f.text(kModRate, 1).c_str());
+}
+
+void changedTexts()
+{
+    // The shape decides how Amount and Rate read, so the host has to ask for their texts again.
+    Fonic f;
+    f.idle();
+    f.set(kModAmount, 0.6);
+    CHECK(! (f.idle() & CLAP_PARAM_RESCAN_TEXT), "another control leaves the texts alone");
+    f.set(kModShape, 1);
+    CHECK(f.idle() & CLAP_PARAM_RESCAN_TEXT, "a shape from the host");
+    CHECK(! f.idle(), "once is enough");
+    f.preset("bass-drum/ac-bd-china");
+    CHECK(f.idle() & CLAP_PARAM_RESCAN_TEXT, "a preset");
+    const auto state = f.save();
+    f.run();
+    f.idle();
+    f.load(state);
+    CHECK(f.idle() & CLAP_PARAM_RESCAN_TEXT, "a state");
+    f.run();
+    f.idle();
+    int found = 0; // the shape buttons, without a block in between
+    for (int y = 140; y < 240 && ! found; y += 5)
+        for (int x = 200; x < 440 && ! found; x += 10)
+        {
+            const double before = f.value(kModShape);
+            f.tap(x, y);
+            if (f.value(kModShape) != before) found = 1 + bool(f.idle() & CLAP_PARAM_RESCAN_TEXT);
+        }
+    CHECK(found == 2, "a shape from the screen: %d", found);
 }
 
 void presetName()
@@ -453,6 +499,7 @@ int main()
 {
     if (! clap_entry.init("host")) return 1;
     valueText();
+    changedTexts();
     presetName();
     browser();
     gestures();

@@ -430,7 +430,7 @@ struct Glue
         return !sent && result == CLAP_PROCESS_SLEEP ? CLAP_PROCESS_CONTINUE : result;
     }
     static const void* getExtension(const clap_plugin_t* p, const char* id);
-    static void onMainThread(const clap_plugin_t*) {}
+    static void onMainThread(const clap_plugin_t* p) { self(p).onMainThread(); }
 
     // clap.params
     static uint32_t paramCount(const clap_plugin_t* p) { return self(p).def_.paramCount; }

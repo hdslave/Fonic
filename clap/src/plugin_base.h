@@ -124,6 +124,8 @@ class PluginBase
     virtual void onHostGesture(uint32_t index) {}
     // Called after a state of an older version was read, to convert its values. [main]
     virtual void upgradeState(uint8_t fromVersion, double* values) {}
+    // The host answered request_callback. [main]
+    virtual void onMainThread() {}
     // A preset or a state is about to set every parameter. [main]
     virtual void onReplaceAll() {}
     // One more number to save with the parameters; 0 for none. Versions that do not know it skip it. [main]

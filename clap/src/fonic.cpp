@@ -190,7 +190,8 @@ bool dbFrom(const char* s, double* v) { return scaledFrom(s, v, {"db"}); }
 bool pctFrom(const char* s, double* v) { return scaledFrom(s, v, {"%"}, 0.01); }
 bool rateFrom(const char* s, double* v) // a time or a frequency by shape, on one curve
 {
-    if (same(s, "hold"))
+    double number;
+    if (same(s, "hold") || (readNumber(s, number, {}) && number == 0.0))
     {
         *v = 0.0;
         return true;
@@ -460,6 +461,14 @@ class Fonic final : public tpl::PluginBase
     int currentPreset() const { return preset_; }
     double bpm() const { return bpm_.load(std::memory_order_relaxed); }
 
+    // Amount and Rate read differently for each shape (valueText): a host that keeps texts has to ask again. Any thread.
+    void textsChanged()
+    {
+        textsChanged_.store(true, std::memory_order_release);
+        if (host_->request_callback)
+            host_->request_callback(host_);
+    }
+
     // clap.preset-load: the host passes back the load key it got from the preset-discovery factory. [main]
     bool loadPreset(const char* key)
     {
@@ -485,7 +494,17 @@ class Fonic final : public tpl::PluginBase
     }
 
   protected:
-    void onReplaceAll() override { screen_.cancelDrag(); }
+    void onReplaceAll() override
+    {
+        screen_.cancelDrag();
+        textsChanged();
+    }
+
+    void onMainThread() override
+    {
+        if (textsChanged_.exchange(false, std::memory_order_acquire) && hostParams_ && hostParams_->rescan)
+            hostParams_->rescan(host_, CLAP_PARAM_RESCAN_TEXT);
+    }
 
     // The name on the screen belongs to the state. An unedited preset is known by its values; keep the key's hash with
     // an edited one, so that its name returns with the project too.
@@ -530,6 +549,8 @@ class Fonic final : public tpl::PluginBase
             voice_.setPan((float) v);
         else
             dirty_ = true;
+        if (index == kPitchModShape)
+            textsChanged();
         screenChanged(); // a host-side edit shows on the page
     }
 
@@ -814,6 +835,7 @@ class Fonic final : public tpl::PluginBase
 
     FonicScreen screen_;
     int preset_ = -1; // the bundled preset loaded last, for the screen
+    std::atomic<bool> textsChanged_{false};
     std::atomic<double> bpm_{120.0}; // the host transport's tempo; snapTime's reference
     DrumVoice voice_;
     bool dirty_ = true;
@@ -1516,7 +1538,11 @@ bool FonicScreen::touch(int32_t phase, int32_t x, int32_t y)
             else if (k.kind == kDegree)
                 m_.editFromScreen(k.id, (double) ((int) std::lround(m_.value(k.id)) ^ (1 << k.step)), G::Single);
             else if (k.kind == kButton)
+            {
                 m_.editFromScreen(k.id, k.step, G::Single);
+                if (k.id == kPitchModShape)
+                    m_.textsChanged(); // also while the plug-in does not process
+            }
             else if (k.kind == kToggle)
                 m_.editFromScreen(k.id, m_.value(k.id) >= 0.5 ? 0.0 : 1.0, G::Single);
             else
