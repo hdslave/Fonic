@@ -23,6 +23,20 @@ constexpr int kModeIntervals[7][7] = {
 inline constexpr const char* kKeyNames[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 inline constexpr const char* kModeNames[] = {"Ionian", "Dorian", "Phrygian", "Lydian", "Mixolydian", "Aeolian", "Locrian"};
 
+// The frequency of every note the search can return, worked out when the plug-in loads. The unit's C library
+// needs far longer than usual for a few results of pow, and a hit or a knob move asks for one on the audio thread.
+struct NoteFrequencies
+{
+    static constexpr int kFirst = 16, kLast = 135;
+    double hz[kLast - kFirst + 1];
+    NoteFrequencies()
+    {
+        for (int m = kFirst; m <= kLast; ++m)
+            hz[m - kFirst] = 440.0 * std::pow(2.0, (m - 69) / 12.0);
+    }
+};
+inline const NoteFrequencies kNoteFrequencies;
+
 inline double snapFrequency(double frequency, int key, int mode, int degreeMask)
 {
     if (degreeMask == 0)
@@ -53,7 +67,7 @@ inline double snapFrequency(double frequency, int key, int mode, int degreeMask)
                 bestMidi = m;
             break;
         }
-    return bestMidi < 0 ? frequency : 440.0 * std::pow(2.0, (bestMidi - 69) / 12.0);
+    return bestMidi < 0 ? frequency : kNoteFrequencies.hz[bestMidi - NoteFrequencies::kFirst];
 }
 
 // The mapper is used by four parameters and the display. Keep a

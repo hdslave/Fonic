@@ -1370,9 +1370,8 @@ private:
             if (pd >= 0.5) pd -= 1.0;
             for (int j = 0; j < oversample; j += 4)
             {
-                // Four substeps advance at most a quarter cycle below
-                // Nyquist. Reserve one extra substep for rounding at the seam.
-                const bool nearWrap = pd > 3.0 / 16.0;
+                // Reserve one extra substep for rounding at the seam.
+                const bool nearWrap = pd + 5.0 * inc >= 0.5;
                 const auto advance = [&](bool wrap) {
                     pd += inc;
                     if (wrap && pd >= 0.5) pd -= 1.0;
@@ -1431,6 +1430,105 @@ private:
             }
             else q.sum[k] = sum;
         }
+    }
+
+#define FONIC_STEP(x, by, to) \
+    "vadd.f64 " x ", " x ", " by "\n\tvcmpe.f64 " x ", d24\n\tvmrs APSR_nzcv, fpscr\n\tit ge\n\tvsubge.f64 " x ", " x ", d25\n\tvcvt.f32.f64 " to ", " x "\n\t"
+#define FONIC_SEAM(x, by, at, s0, s1, s2, s3) \
+    "vcmpe.f64 " x ", d24\n\tvmrs APSR_nzcv, fpscr\n\tblt 1f\n\tvldr " x ", [%[phase], " at "]\n\t" \
+    FONIC_STEP (x, by, s0) FONIC_STEP (x, by, s1) FONIC_STEP (x, by, s2) FONIC_STEP (x, by, s3) "1:\n\t"
+    // Four substeps of the phases of four samples, a vector for each step. The samples
+    // take turns, because each addition has to wait for the one before it. The fixed
+    // registers let a conversion write its lane without a trip through memory.
+    static __attribute__((always_inline)) inline void substeps (double* phase, const double* inc, float32x4_t (&p)[4])
+    {
+        register float32x4_t a __asm__ ("q0");
+        register float32x4_t b __asm__ ("q1");
+        register float32x4_t c __asm__ ("q2");
+        register float32x4_t d __asm__ ("q3");
+        uint32_t last;
+        __asm__ (".syntax unified\n\t"
+                 "vldmia %[inc], {d20-d23}\n\t"
+                 "vldmia %[phase], {d16-d19}\n\t"
+                 "vadd.f64 d16, d16, d20\n\t" "vadd.f64 d17, d17, d21\n\t" "vadd.f64 d18, d18, d22\n\t" "vadd.f64 d19, d19, d23\n\t"
+                 "vcvt.f32.f64 s0, d16\n\t" "vcvt.f32.f64 s1, d17\n\t" "vcvt.f32.f64 s2, d18\n\t" "vcvt.f32.f64 s3, d19\n\t"
+                 "vadd.f64 d16, d16, d20\n\t" "vadd.f64 d17, d17, d21\n\t" "vadd.f64 d18, d18, d22\n\t" "vadd.f64 d19, d19, d23\n\t"
+                 "vcvt.f32.f64 s4, d16\n\t" "vcvt.f32.f64 s5, d17\n\t" "vcvt.f32.f64 s6, d18\n\t" "vcvt.f32.f64 s7, d19\n\t"
+                 "vadd.f64 d16, d16, d20\n\t" "vadd.f64 d17, d17, d21\n\t" "vadd.f64 d18, d18, d22\n\t" "vadd.f64 d19, d19, d23\n\t"
+                 "vcvt.f32.f64 s8, d16\n\t" "vcvt.f32.f64 s9, d17\n\t" "vcvt.f32.f64 s10, d18\n\t" "vcvt.f32.f64 s11, d19\n\t"
+                 "vadd.f64 d16, d16, d20\n\t" "vadd.f64 d17, d17, d21\n\t" "vadd.f64 d18, d18, d22\n\t" "vadd.f64 d19, d19, d23\n\t"
+                 "vcvt.f32.f64 s12, d16\n\t" "vcvt.f32.f64 s13, d17\n\t" "vcvt.f32.f64 s14, d18\n\t" "vcvt.f32.f64 s15, d19\n\t"
+                 // Only a phase that ends beyond the seam has crossed it. Go back and test every step.
+                 "vpmax.f32 d24, d6, d7\n\tvpmax.f32 d24, d24, d24\n\tvmov.32 %[last], d24[0]\n\t"
+                 "cmp %[last], #0x3f000000\n\tblt 2f\n\t"
+                 "vmov.f64 d24, #0.5\n\tvmov.f64 d25, #1.0\n\t"
+                 FONIC_SEAM ("d16", "d20", "#0", "s0", "s4", "s8", "s12")
+                 FONIC_SEAM ("d17", "d21", "#8", "s1", "s5", "s9", "s13")
+                 FONIC_SEAM ("d18", "d22", "#16", "s2", "s6", "s10", "s14")
+                 FONIC_SEAM ("d19", "d23", "#24", "s3", "s7", "s11", "s15")
+                 "2: vstmia %[phase], {d16-d19}\n\t"
+                 : "=w" (a), "=w" (b), "=w" (c), "=w" (d), [last] "=&r" (last)
+                 : [phase] "r" (phase), [inc] "r" (inc)
+                 : "d16", "d17", "d18", "d19", "d20", "d21", "d22", "d23", "d24", "d25", "cc", "memory");
+        p[0] = a; p[1] = b; p[2] = c; p[3] = d;
+    }
+#undef FONIC_SEAM
+#undef FONIC_STEP
+
+    // sumEdges for a group in which most samples have a corner in reach. At a
+    // high pitch all of them do. The substeps of the four samples run side by side.
+    template <bool moving>
+    __attribute__((noinline))
+    void sumGroup (Group& q, bool useTri, bool useSaw) const
+    {
+        const auto one = vdupq_n_f32 (1.0f), half = vdupq_n_f32 (0.5f);
+        const auto tri = vld1q_f32 (q.triDt), saw = vld1q_f32 (q.sawDt);
+        const auto triMask = vld1q_u32 (q.loopTri), sawMask = vld1q_u32 (q.loopSaw);
+        const auto invTri = useTri ? divide (one, tri) : one, invSaw = useSaw ? divide (one, saw) : one;
+        const auto triScale = vmulq_n_f32 (tri, 4.0f / 3.0f);
+        const auto cube = [](float32x4_t a) { return vmulq_f32 (vmulq_f32 (a, a), a); };
+        auto sum = vld1q_f32 (q.sum), held = moving ? vld1q_f32 (q.held) : one;
+        for (int k = 0; k < 4; ++k)
+            if (q.phase[k] >= 0.5) q.phase[k] -= 1.0;
+        float32x4_t steps[4];
+        for (int part = 0; part < 2; ++part)
+        {
+            substeps (q.phase, q.inc, steps);
+            for (int j = 0; j < 4; ++j)
+            {
+                const auto phase = steps[j];
+                const auto p = vabsq_f32 (phase);
+                const auto sign = veorq_u32 (vreinterpretq_u32_f32 (phase), vreinterpretq_u32_f32 (p));
+                auto triangle = one, ramp = one;
+                if (useTri)
+                {
+                    const auto d = vabdq_f32 (p, vdupq_n_f32 (0.25f));
+                    const auto opposite = vsubq_f32 (half, d);
+                    const auto x = vmlsq_f32 (one, d, invTri);
+                    const auto z = vmlsq_f32 (one, opposite, invTri);
+                    const auto correction = vsubq_f32 (cube (x), only (below (opposite, tri), cube (z)));
+                    const auto line = vmlsq_f32 (one, d, vdupq_n_f32 (4.0f));
+                    triangle = only (triMask, vbslq_f32 (below (d, tri), vmlsq_f32 (line, correction, triScale), line));
+                }
+                if (useSaw)
+                {
+                    const auto twice = vaddq_f32 (p, p);
+                    const auto x = vmulq_f32 (p, invSaw);
+                    const auto delta = vsubq_f32 (x, p);
+                    const auto curve = vmlsq_f32 (vaddq_f32 (delta, delta), x, x);
+                    ramp = only (sawMask, vbslq_f32 (below (p, saw), curve, vsubq_f32 (one, twice)));
+                }
+                const auto weigh = [&](const Blend& b) {
+                    auto term = useTri ? vmulq_f32 (triangle, vld1q_dup_f32 (&b.tri)) : vmulq_f32 (ramp, vld1q_dup_f32 (&b.saw));
+                    if (useTri && useSaw) term = vmlaq_f32 (term, ramp, vld1q_dup_f32 (&b.saw));
+                    return vreinterpretq_f32_u32 (veorq_u32 (sign, vreinterpretq_u32_f32 (term)));
+                };
+                sum = vaddq_f32 (sum, weigh (blend));
+                if (moving) held = vaddq_f32 (held, weigh (heldBlend));
+            }
+        }
+        vst1q_f32 (q.sum, sum);
+        if (moving) vst1q_f32 (q.held, held);
     }
 #endif
 
@@ -1579,7 +1677,7 @@ private:
     // fundamentalGain for four pitches, and for both blends while the waveform
     // moves. They share the logarithm and the place on the curves.
     template <bool moving>
-    void gainsOf (const float* freq, float32x4_t f, float32x4_t& gain, float32x4_t& held) const
+    void gainsOf (float32x4_t f, float32x4_t& gain, float32x4_t& held) const
     {
         const auto constant = [](float x) { return vdupq_n_f32 (x); };
         const auto one = constant (1.0f);
@@ -1606,25 +1704,42 @@ private:
         const auto knot = [&](int i) { uint32_t b; std::memcpy (&b, &table.span.points[i].value, sizeof b); return b; };
         int i = table.start[(first & 0x007fffffu) >> 18];
         if (first > knot (i + 1)) ++i;
+        float32x4_t primary, second = one, primaryHeld = one;
         if (i < 7 && last > knot (i + 1))
         {
-            // A knot falls between these pitches.
-            const float now[] = { fundamentalGain (blend, freq[0]), fundamentalGain (blend, freq[1]), fundamentalGain (blend, freq[2]), fundamentalGain (blend, freq[3]) };
-            gain = vld1q_f32 (now);
-            if (! moving) return;
-            const float before[] = { fundamentalGain (heldBlend, freq[0]), fundamentalGain (heldBlend, freq[1]), fundamentalGain (heldBlend, freq[2]), fundamentalGain (heldBlend, freq[3]) };
-            held = vld1q_f32 (before);
-            return;
+            // A knot falls between these pitches. Each reads its own piece of the curves.
+            uint32_t at[4];
+            vst1q_u32 (at, bitsOf);
+            for (auto& a : at)
+            {
+                const uint32_t start = table.start[(a & 0x007fffffu) >> 18];
+                a = start + (a > knot ((int) start + 1));
+            }
+            const auto pieces = [&at](const GainCurves::Curve& c) {
+                return vuzpq_f32 (vcombine_f32 (vld1_f32 (&c.points[at[0]].value), vld1_f32 (&c.points[at[1]].value)),
+                                  vcombine_f32 (vld1_f32 (&c.points[at[2]].value), vld1_f32 (&c.points[at[3]].value)));
+            };
+            const auto span = pieces (table.span);
+            const auto t = divide (vmaxq_f32 (vsubq_f32 (lf, span.val[0]), constant (0.0f)), span.val[1]);
+            const auto lookup = [&](int curve) { const auto p = pieces (table.curves[curve]); return vmlaq_f32 (p.val[0], p.val[1], t); };
+            primary = lookup (blend.primaryCurve);
+            if (moving) primaryHeld = lookup (heldBlend.primaryCurve);
+            if (! blend.single || (moving && ! heldBlend.single)) second = lookup (1);
         }
-        const auto& span = table.span.points[i];
-        const auto t = divide (vmaxq_f32 (vsubq_f32 (lf, vld1q_dup_f32 (&span.value)), constant (0.0f)), vld1q_dup_f32 (&span.delta));
-        const auto lookup = [&](int curve) {
-            const auto p = vld1_f32 (&table.curves[curve].points[i].value);
-            return vmlaq_lane_f32 (vdupq_lane_f32 (p, 0), t, p, 1);
-        };
-        const auto gainOf = [&](const Blend& b) {
-            auto db = lookup (b.primaryCurve);
-            if (! b.single) db = vmlaq_n_f32 (vmulq_n_f32 (lookup (1), b.tri), db, b.primaryWeight);
+        else
+        {
+            const auto& span = table.span.points[i];
+            const auto t = divide (vmaxq_f32 (vsubq_f32 (lf, vld1q_dup_f32 (&span.value)), constant (0.0f)), vld1q_dup_f32 (&span.delta));
+            const auto lookup = [&](int curve) {
+                const auto p = vld1_f32 (&table.curves[curve].points[i].value);
+                return vmlaq_lane_f32 (vdupq_lane_f32 (p, 0), t, p, 1);
+            };
+            primary = lookup (blend.primaryCurve);
+            if (moving) primaryHeld = lookup (heldBlend.primaryCurve);
+            if (! blend.single || (moving && ! heldBlend.single)) second = lookup (1);
+        }
+        const auto gainOf = [&](const Blend& b, float32x4_t db) {
+            if (! b.single) db = vmlaq_n_f32 (vmulq_n_f32 (second, b.tri), db, b.primaryWeight);
             const auto x = vmulq_n_f32 (db, 0.16609640f);
             const auto octave = vcgeq_u32 (vreinterpretq_u32_f32 (vaddq_f32 (x, constant (0.5f))), vreinterpretq_u32_f32 (one));
             const auto e = vsubq_f32 (x, only (octave, one));
@@ -1636,15 +1751,16 @@ private:
             g = vmlaq_f32 (one, e, g);
             return vaddq_f32 (g, only (octave, g));
         };
-        gain = gainOf (blend);
-        if (moving) held = gainOf (heldBlend);
+        gain = gainOf (blend, primary);
+        if (moving) held = gainOf (heldBlend, primaryHeld);
     }
 
     // The oscillator, four samples at a time. The phase advances in order and in
     // double, everything else runs in lanes with the operations of updateOscStep
     // and processOscillator. Only a sample within reach of a corner needs substeps.
     // While the waveform moves, one pass renders both blends and glides between them.
-    template <bool moving>
+    // The last octave before Nyquist, where the level fades out, has its own copy.
+    template <bool moving, bool fading = false>
     __attribute__((noinline))
     int renderGroups (float* dst, const float* freq, int count, float gainNow, float gainHeld)
     {
@@ -1659,8 +1775,8 @@ private:
         }
         const auto low = vpmin_f32 (vget_low_f32 (least), vget_high_f32 (least)), high = vpmax_f32 (vget_low_f32 (most), vget_high_f32 (most));
         const float lowest = vget_lane_f32 (vpmin_f32 (low, low), 0), highest = vget_lane_f32 (vpmax_f32 (high, high), 0);
-        // The last octave before Nyquist fades out in the scalar path.
-        if (! (lowest >= 0.0f && highest <= fadeStart)) return 0;
+        if (! (lowest >= 0.0f)) return 0;
+        if (! fading && highest > fadeStart) return renderGroups<moving, true> (dst, freq, count, gainNow, gainHeld);
 
         const Blend& before = moving ? heldBlend : blend;
         const bool useSine = blend.sine > 0.0f || before.sine > 0.0f;
@@ -1674,7 +1790,8 @@ private:
             curve = constant (fundamentalGain (blend, blend.flatLimit));
             if (moving) heldCurve = constant (fundamentalGain (before, before.flatLimit));
         }
-        auto scale = zero, triDt = zero, triMargin = zero, sawDt = zero, sawMargin = zero;
+        auto scale = zero, triDt = zero, triMargin = zero, sawDt = zero, sawMargin = zero, fade = zero;
+        auto heard = vdupq_n_u32 (0u);
         double inc0 = 0.0, inc1 = 0.0, inc2 = 0.0, inc3 = 0.0;
         double phase = oscPhase;
         const double room = roomFor (highest);
@@ -1683,11 +1800,19 @@ private:
         {
             if (i == 0 || ! steady)
             {
-                inc0 = (double) freq[i] * invSrOversampleD;
-                inc1 = (double) freq[i + 1] * invSrOversampleD;
-                inc2 = (double) freq[i + 2] * invSrOversampleD;
-                inc3 = (double) freq[i + 3] * invSrOversampleD;
-                const auto hz = vld1q_f32 (freq + i);
+                const auto incOf = [&](int k) { return (double) (fading ? std::min (freq[i + k], maxOscFreq) : freq[i + k]) * invSrOversampleD; };
+                inc0 = incOf (0);
+                inc1 = incOf (1);
+                inc2 = incOf (2);
+                inc3 = incOf (3);
+                auto hz = vld1q_f32 (freq + i);
+                if (fading)
+                {
+                    hz = vminq_f32 (hz, constant (maxOscFreq));
+                    const auto x = divide (vmaxq_f32 (vsubq_f32 (hz, constant (fadeStart)), zero), constant (fadeDenom));
+                    heard = below (x, constant (1.0f));
+                    fade = only (heard, vmlsq_f32 (constant (1.0f), vmulq_f32 (x, x), vsubq_f32 (constant (3.0f), vaddq_f32 (x, x))));
+                }
                 const auto turns = vmulq_n_f32 (hz, invSrOversample);
                 if (useSine) scale = scaleOf (turns);
                 const auto width = vmulq_n_f32 (vmaxq_f32 (turns, constant (1.0e-6f)), (float) oversample);
@@ -1701,14 +1826,28 @@ private:
                     triDt = vminq_f32 (vmulq_f32 (width, highest <= 1000.0f ? constant (triWidths[0]) : triWidthOf (hz)), constant (0.5f));
                     triMargin = vmlaq_f32 (triDt, turns, constant (3.5f));
                 }
-                if (! flat) gainsOf<moving> (freq + i, hz, curve, heldCurve);
+                if (! flat) gainsOf<moving> (hz, curve, heldCurve);
             }
 
             const double phase0 = phase;
             double phase1, phase2, phase3;
             const auto advance = [&phase](double inc, bool wrap) { return advancePhase (phase, inc, wrap); };
             float32x4_t centre;
-            if (phase < room)
+            if (fading)
+            {
+                // The inaudible band can span up to 64 turns in one sample.
+                const auto turn = [&phase](double inc) {
+                    const double mid = phase + 4.5 * inc;
+                    const double end = phase + inc * (double) oversample;
+                    phase = end - (double) (int) end;
+                    return (float) (mid >= 1.0 ? mid - 1.0 : mid);
+                };
+                const float a = turn (inc0); phase1 = phase;
+                const float b = turn (inc1); phase2 = phase;
+                const float c = turn (inc2); phase3 = phase;
+                centre = float32x4_t { a, b, c, turn (inc3) };
+            }
+            else if (phase < room)
             {
                 const float a = advance (inc0, false); phase1 = phase;
                 const float b = advance (inc1, false); phase2 = phase;
@@ -1746,7 +1885,13 @@ private:
                     sum = vmlaq_n_f32 (sum, line, blend.tri * 8.0f);
                     if (moving) held = vmlaq_n_f32 (held, line, before.tri * 8.0f);
                 }
-                if (vget_lane_u64 (vreinterpret_u64_u16 (vmovn_u32 (vorrq_u32 (loopSaw, loopTri))), 0))
+                if (fading)
+                {
+                    loopSaw = vandq_u32 (loopSaw, heard);
+                    loopTri = vandq_u32 (loopTri, heard);
+                }
+                const auto reached = vmovn_u32 (vorrq_u32 (loopSaw, loopTri));
+                if (uint32_t lanes = vget_lane_u32 (vreinterpret_u32_u8 (vmovn_u16 (vcombine_u16 (reached, reached))), 0))
                 {
                     Group q;
                     q.phase[0] = phase0; q.phase[1] = phase1; q.phase[2] = phase2; q.phase[3] = phase3;
@@ -1757,7 +1902,11 @@ private:
                     if (moving) vst1q_f32 (q.held, held);
                     vst1q_u32 (q.loopTri, loopTri);
                     vst1q_u32 (q.loopSaw, loopSaw);
-                    sumEdges<moving> (q, 0, 4);
+                    // One bit for each sample. One or two samples cost less by themselves.
+                    lanes &= 0x01010101u;
+                    lanes &= lanes - 1u;
+                    if (lanes & (lanes - 1u)) sumGroup<moving> (q, useTri, useSaw);
+                    else sumEdges<moving> (q, 0, 4);
                     sum = vld1q_f32 (q.sum);
                     if (moving) held = vld1q_f32 (q.held);
                 }
@@ -1767,7 +1916,8 @@ private:
             const auto envelope = vld1q_f32 (dst + i);
             const auto finish = [&](const Blend& b, float32x4_t edges, float32x4_t correction, float gain) {
                 const auto average = useSine ? vmulq_f32 (vmulq_n_f32 (sine, b.sine), scale) : zero;
-                const auto y = vmulq_f32 (vmlaq_n_f32 (average, edges, 1.0f / (float) oversample), correction);
+                auto y = vmulq_f32 (vmlaq_n_f32 (average, edges, 1.0f / (float) oversample), correction);
+                if (fading) y = vreinterpretq_f32_u32 (vandq_u32 (heard, vreinterpretq_u32_f32 (vmulq_f32 (y, fade))));
                 return vmulq_n_f32 (vmulq_n_f32 (vmulq_f32 (y, envelope), oscVelGain), gain);
             };
             auto out = finish (blend, sum, curve, gainNow);
