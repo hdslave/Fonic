@@ -1674,9 +1674,10 @@ private:
         return vbslq_f32 (below (f, constant (5000.0f)), between, constant (triWidths[3]));
     }
 
-    // fundamentalGain for four pitches, and for both blends while the waveform
-    // moves. They share the logarithm and the place on the curves.
+    // fundamentalGain for four pitches, and for both blends while the waveform moves. They share the logarithm
+    // and the place on the curves. Forced inline, because the SP-16's GCC otherwise calls it for every group.
     template <bool moving>
+    __attribute__((always_inline)) inline
     void gainsOf (float32x4_t f, float32x4_t& gain, float32x4_t& held) const
     {
         const auto constant = [](float x) { return vdupq_n_f32 (x); };

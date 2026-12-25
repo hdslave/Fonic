@@ -65,6 +65,8 @@ The release ZIP, `build-unit/Fonic-<version>-SP-16.zip`, takes its version from 
 - The big knob uses its whole turn, stops at the ends without loading a preset again, and leaves a Snap page for the
   last section.
 - Long scale names no longer run into their label, and Level no longer reads "-0.0 dB".
+- The SP-16 build does about 39 % less work for a held sound and 3 % less with every control moving (instructions per
+  64-frame block on an emulated Cortex-A9). Its dearest blocks need 17 to 43 % less.
 - JUCE plug-in: key, scale, snap and sync are saved with the project, any block size works, a mono output carries both
   sides, and synced times follow the tempo. Opening a project does not snap its times to another tempo.
 
