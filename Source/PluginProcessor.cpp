@@ -376,7 +376,7 @@ void FonicAudioProcessor::changeProgramName (int index, const juce::String& newN
 void FonicAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     voice.prepare (sampleRate);
-    monoBuffer.setSize (2, samplesPerBlock);
+    voiceBuffer.setSize (2, juce::jmax (64, samplesPerBlock));
     juce::Logger::writeToLog ("prepareToPlay: sr=" + juce::String (sampleRate)
                               + " block=" + juce::String (samplesPerBlock));
 }
@@ -435,21 +435,26 @@ void FonicAudioProcessor::pushParamsToVoice()
 {
     DrumVoice::Params p;
     auto get = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
+    // The parameters were snapped at the tempo they were set at. A hit follows the tempo it is played at.
+    auto time = [&] (const char* id, TimeSnapSettings::Slot slot)
+    {
+        return timeSnap.enabled[slot].load() ? snapTimeMs (get (id), noteBpm) : get (id);
+    };
 
     p.oscWave       = get ("oscWave");
     p.oscFreqHz     = get ("oscFreq");
     p.pitchModShape = (int) get ("pitchModShape");
     p.pitchModAmt   = get ("pitchModAmt");
     p.pitchModRate  = get ("pitchModRate");
-    p.oscAttackMs   = get ("oscAttack");
-    p.oscDecayMs    = get ("oscDecay");
+    p.oscAttackMs   = time ("oscAttack", TimeSnapSettings::oscAttack);
+    p.oscDecayMs    = time ("oscDecay", TimeSnapSettings::oscDecay);
 
     p.noiseFiltMode = get ("noiseFiltMode");
     p.noiseFiltFreq = get ("noiseFiltFreq");
     p.noiseQ        = get ("noiseQ");
     p.noiseEnvShape = (int) get ("noiseEnvShape");
-    p.noiseAttackMs = get ("noiseAttack");
-    p.noiseDecayMs  = get ("noiseDecay");
+    p.noiseAttackMs = time ("noiseAttack", TimeSnapSettings::noiseAttack);
+    p.noiseDecayMs  = time ("noiseDecay", TimeSnapSettings::noiseDecay);
     p.noiseStereo   = get ("noiseStereo") >= 0.5f;
 
     p.mix           = get ("mix");
@@ -479,32 +484,48 @@ void FonicAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     pushParamsToVoice();
 
     const int numSamples = buffer.getNumSamples();
-    float* outL = monoBuffer.getWritePointer (0);
-    float* outR = monoBuffer.getWritePointer (1);
+    const int blockSize = voiceBuffer.getNumSamples();
+    if (blockSize == 0)
+        return; // not prepared yet
+
+    // A host may send more samples than it announced, or none at all with a note.
+    int done = 0;
+    auto renderTo = [&] (int end)
+    {
+        while (done < end)
+        {
+            const int n = juce::jmin (end - done, blockSize);
+            voice.process (voiceBuffer.getWritePointer (0), voiceBuffer.getWritePointer (1), n);
+            if (buffer.getNumChannels() == 1) // a mono output carries both sides, so a panned hit is still heard
+                for (int side : { 0, 1 })
+                    buffer.addFrom (0, done, voiceBuffer, side, 0, n, 0.5f);
+            else
+                for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+                    buffer.copyFrom (ch, done, voiceBuffer, juce::jmin (ch, 1), 0, n);
+            done += n;
+        }
+    };
 
     // render sample-accurately around note-on events; voice is mono, last note wins
-    int blockStart = 0;
     for (const auto metadata : midiMessages)
     {
         const auto msg = metadata.getMessage();
-        const int pos = juce::jmin (numSamples - 1, metadata.samplePosition);
-
-        if (pos > blockStart)
-            voice.process (outL + blockStart, outR + blockStart, pos - blockStart);
+        renderTo (juce::jmin (numSamples - 1, metadata.samplePosition));
 
         if (msg.isNoteOn())
+        {
+            if (const double bpm = timeSnap.bpm.load(); bpm != noteBpm)
+            {
+                noteBpm = bpm;
+                pushParamsToVoice();
+            }
             voice.noteOn (msg.getNoteNumber(), msg.getFloatVelocity());
+        }
         else if (msg.isNoteOff())
             voice.noteOff();
-
-        blockStart = pos;
     }
 
-    if (blockStart < numSamples)
-        voice.process (outL + blockStart, outR + blockStart, numSamples - blockStart);
-
-    for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
-        buffer.copyFrom (ch, 0, monoBuffer, juce::jmin (ch, 1), 0, numSamples);
+    renderTo (numSamples);
 }
 
 //==============================================================================
@@ -519,9 +540,52 @@ juce::AudioProcessorEditor* FonicAudioProcessor::createEditor()
 }
 
 //==============================================================================
+// Key, mode and the snap switches are not host parameters. They are kept as properties of the state, with the tempo
+// the times were snapped at. A state without them has every snap off, as a new instance does.
+namespace
+{
+constexpr const char* timeSnapIds[TimeSnapSettings::numSlots] = { "snapOscAttack", "snapOscDecay", "snapNoiseAttack", "snapNoiseDecay" };
+}
+
+void FonicAudioProcessor::saveSnap (juce::ValueTree& state) const
+{
+    auto set = [&state] (const char* id, const juce::var& value) { state.setProperty (id, value, nullptr); };
+    set ("snapKey", pitchSnap.key.load());
+    set ("snapMode", pitchSnap.mode.load());
+    set ("snapOsc", pitchSnap.oscEnabled.load());
+    set ("snapNoise", pitchSnap.noiseEnabled.load());
+    set ("snapOscDegrees", pitchSnap.oscDegrees.load());
+    set ("snapNoiseDegrees", pitchSnap.noiseDegrees.load());
+    set ("snapBpm", timeSnap.bpm.load());
+    for (int slot = 0; slot < TimeSnapSettings::numSlots; ++slot)
+        set (timeSnapIds[slot], timeSnap.enabled[slot].load());
+}
+
+void FonicAudioProcessor::restoreSnap (const juce::ValueTree& state)
+{
+    auto number = [&state] (const char* id, int fallback, int max)
+    {
+        return juce::jlimit (0, max, (int) state.getProperty (id, fallback));
+    };
+    pitchSnap.key.store (number ("snapKey", 0, 11));
+    pitchSnap.mode.store (number ("snapMode", 0, 6));
+    pitchSnap.oscEnabled.store (number ("snapOsc", 0, 1) != 0);
+    pitchSnap.noiseEnabled.store (number ("snapNoise", 0, 1) != 0);
+    pitchSnap.oscDegrees.store (number ("snapOscDegrees", 0x7f, 0x7f));
+    pitchSnap.noiseDegrees.store (number ("snapNoiseDegrees", 0x7f, 0x7f));
+    for (int slot = 0; slot < TimeSnapSettings::numSlots; ++slot)
+        timeSnap.enabled[slot].store (number (timeSnapIds[slot], 0, 1) != 0);
+    // Until the host reports its tempo, the times keep the one they were saved at.
+    if (const double bpm = state.getProperty ("snapBpm", 0.0); bpm > 0.0)
+        timeSnap.bpm.store (bpm);
+    snapRestored.sendChangeMessage();
+}
+
 void FonicAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
-    if (auto xml = apvts.copyState().createXml())
+    auto state = apvts.copyState();
+    saveSnap (state);
+    if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
 
@@ -536,8 +600,12 @@ void FonicAudioProcessor::setStateInformation (const void* data, int sizeInBytes
     {
         if (xml->hasTagName (apvts.state.getType()))
         {
-            apvts.replaceState (juce::ValueTree::fromXml (*xml));
-            resnapParameters();
+            // Setting a parameter snaps it. The saved values are right as they are, also when the tempo was
+            // changed after they were set: restore them with every snap off.
+            const auto state = juce::ValueTree::fromXml (*xml);
+            restoreSnap (juce::ValueTree());
+            apvts.replaceState (state);
+            restoreSnap (state);
         }
         else
             juce::Logger::writeToLog ("setStateInformation: unexpected state XML, ignored");

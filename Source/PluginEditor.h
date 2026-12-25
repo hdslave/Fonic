@@ -221,7 +221,8 @@ private:
 };
 
 //==============================================================================
-class FonicAudioProcessorEditor  : public juce::AudioProcessorEditor
+class FonicAudioProcessorEditor  : public juce::AudioProcessorEditor,
+                                   private juce::ChangeListener
 {
 public:
     FonicAudioProcessorEditor (FonicAudioProcessor&);
@@ -250,6 +251,8 @@ private:
     std::unique_ptr<StereoToggle> stereoToggle;
     std::unique_ptr<TimeSnapToggle> timeSnapToggles[TimeSnapSettings::numSlots];
 
+    void changeListenerCallback (juce::ChangeBroadcaster*) override; // the host loaded a state
+    void showSnap();
     void addControl (const juce::String& paramID, juce::Slider::SliderStyle style);
     void addShapes (const juce::String& paramID, ShapeSelector::IconType type, int numIcons, bool vertical);
     Control* findControl (const juce::String& paramID);

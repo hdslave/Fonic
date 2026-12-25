@@ -68,6 +68,7 @@ public:
 
     PitchSnapSettings pitchSnap;
     TimeSnapSettings timeSnap;
+    juce::ChangeBroadcaster snapRestored; // a loaded state replaced the snap settings: an open editor follows
     juce::AudioProcessorValueTreeState apvts;
 
     void resnapParameters();
@@ -77,9 +78,12 @@ public:
 private:
     //==============================================================================
     DrumVoice voice;
-    juce::AudioBuffer<float> monoBuffer;
+    juce::AudioBuffer<float> voiceBuffer; // the voice's left and right
+    double noteBpm = 120.0;               // the tempo of the last hit
 
     void pushParamsToVoice();
+    void saveSnap (juce::ValueTree&) const;
+    void restoreSnap (const juce::ValueTree&);
 
     // shared logger, refcounted across plugin instances (hosts can create several)
     static std::unique_ptr<juce::FileLogger> logger;

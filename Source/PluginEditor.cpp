@@ -541,8 +541,7 @@ FonicAudioProcessorEditor::FonicAudioProcessorEditor (FonicAudioProcessor& p)
 
     keySelector.addItemList (juce::StringArray { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }, 1);
     modeSelector.addItemList (juce::StringArray { "Ionian", "Dorian", "Phrygian", "Lydian", "Mixolydian", "Aeolian", "Locrian" }, 1);
-    keySelector.setSelectedItemIndex (audioProcessor.pitchSnap.key.load(), juce::dontSendNotification);
-    modeSelector.setSelectedItemIndex (audioProcessor.pitchSnap.mode.load(), juce::dontSendNotification);
+    showSnap();
     keySelector.onChange = [this]
     {
         audioProcessor.pitchSnap.key.store (keySelector.getSelectedItemIndex());
@@ -567,12 +566,26 @@ FonicAudioProcessorEditor::FonicAudioProcessorEditor (FonicAudioProcessor& p)
         addAndMakeVisible (*timeSnapToggles[slot]);
     }
 
+    audioProcessor.snapRestored.addChangeListener (this);
     setSize (1024, 377);
 }
 
 FonicAudioProcessorEditor::~FonicAudioProcessorEditor()
 {
+    audioProcessor.snapRestored.removeChangeListener (this);
     setLookAndFeel (nullptr);
+}
+
+void FonicAudioProcessorEditor::showSnap()
+{
+    keySelector.setSelectedItemIndex (audioProcessor.pitchSnap.key.load(), juce::dontSendNotification);
+    modeSelector.setSelectedItemIndex (audioProcessor.pitchSnap.mode.load(), juce::dontSendNotification);
+}
+
+void FonicAudioProcessorEditor::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    showSnap();
+    repaint(); // the snap and sync buttons read their settings when they paint
 }
 
 void FonicAudioProcessorEditor::addControl (const juce::String& paramID, juce::Slider::SliderStyle style)
