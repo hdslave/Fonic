@@ -2,12 +2,14 @@
 
 Fonic is a Microtonic-style monophonic drum synthesizer. It is a fork of Nicolas Kaniak's Minitonic. This repository contains two implementations of the same DSP voice:
 
-- `clap/` — the SP-16 CLAP plug-in, including the device screen, encoder pages, state handling, and 430 bundled factory presets.
+- `clap/` — the SP-16 CLAP plug-in, including the device screen, encoder pages, state handling, and 462 bundled factory presets.
 - `Source/` plus `Fonic.jucer` — the desktop JUCE plug-in, and the shared `DrumVoice.h` DSP implementation.
 
 Both are independent implementations and are not affiliated with Sonic Charge.
 
 Push the selector on the SP-16 or choose **Presets → Advanced** for the [extra controls](clap/README.md#advanced-controls). On desktop, click **Advanced**. Both editions share velocity and filter envelopes, gated playback, expression, morphing, attack shaping, a second oscillator and FM. Save a copy before using advanced settings in projects that also need to open in older versions.
+
+New in the SP-16 build 0.2.0 and the matching desktop source, the [Flux bank and pad guide](Presets/Flux.md) covers 32 new factory sounds. Select **Presets → Flux** on the SP-16 or load the [desktop patches](Presets/Flux%20Patches) in a VST3 host. Try 24 Crowd Clap with Morph or 29 Fold Bass with overlapping notes and pressure.
 
 ## Build the SP-16 CLAP plug-in
 
@@ -25,7 +27,7 @@ Open `Fonic.jucer` in Projucer and regenerate the exporters, or open `Builds/Vis
 
 ## Development material
 
-`Presets/` holds the desktop `.vstpreset` files baked into the CLAP plug-in. `tools/`, `analysis/`, and `Research_microtonic-architecture.md` are the measurement, fitting, and reverse-engineering notes used during development; they are not needed to build the plug-in.
+`Presets/` holds the desktop `.vstpreset` files. Run `python3 -B tools/gen_presets.py` for the original CLAP bank. Run `python3 -B tools/gen_flux.py` to build both Flux formats from `tools/flux.py`. Add `--check` to the Flux command to verify them without writing. `tools/`, `analysis/`, and `Research_microtonic-architecture.md` are the measurement, fitting, and reverse-engineering notes used during development; they are not needed to build the plug-in.
 
 ## Licence
 

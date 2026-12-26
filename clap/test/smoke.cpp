@@ -6,6 +6,8 @@
 #include <sixteen/screen.h>
 #include <sixteen/screen-v1.h>
 #include "snap.h"
+#include "presets.h"
+#include "AdvancedControls.h"
 
 #include <algorithm>
 #include <cmath>
@@ -503,7 +505,8 @@ int main()
         static int presets = 0;
         presets = 0;
         clap_preset_discovery_metadata_receiver_t recv{};
-        recv.begin_preset = [](const clap_preset_discovery_metadata_receiver_t*, const char*, const char*) {
+        recv.begin_preset = [](const clap_preset_discovery_metadata_receiver_t*, const char*, const char* key) {
+            CHECK((std::strncmp(key, "flux/", 5) == 0) == (presets >= 430), "factory order at %s", key);
             ++presets;
             return true;
         };
@@ -517,7 +520,7 @@ int main()
         recv.add_feature = [](const clap_preset_discovery_metadata_receiver_t*, const char*) {};
         recv.add_extra_info = [](const clap_preset_discovery_metadata_receiver_t*, const char*, const char*) {};
         CHECK(prov->get_metadata(prov, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, &recv), "provider metadata");
-        CHECK(presets == 430, "%d presets listed", presets);
+        CHECK(presets == 462, "%d presets listed", presets);
     }
     const auto* pl = (const clap_plugin_preset_load_t*) a.p->get_extension(a.p, CLAP_EXT_PRESET_LOAD);
     CHECK(pl != nullptr, "preset-load extension");
@@ -931,7 +934,8 @@ int main()
     // Loading a preset while the engine is active must reach the next hit
     // without a reset. Compare against a second instance forced to refresh.
     for (const char* key : {"percussion/jvb-shaker-boogie", "percussion/rd-classicclap",
-                            "pitched/sc-bass-tremolo"})
+                            "pitched/sc-bass-tremolo", "flux/01-piston-kick", "flux/17-arc-kick",
+                            "flux/29-fold-bass", "bass-drum/ac-bd-china"})
     {
         c1.p->reset(c1.p);
         c2.p->reset(c2.p);
@@ -947,6 +951,39 @@ int main()
         const auto live = hit(c1, one, 1);
         const auto reset = hit(c2, one, 1);
         CHECK(live == reset && peak(live) > 0, "preset applied without reset %s", key);
+    }
+
+    // Each supplied B must change the actual audio with the same input
+    // and the same initial random seeds. Leave room for a slow attack.
+    for (unsigned i = fonic::kOriginalPresets; i < fonic::kPresetCount; ++i)
+    {
+        const auto& patch = fonic::kPresets[i];
+        auto render = [&](double position) {
+            Run drum;
+            drum.p = make(sr);
+            const auto* loader = (const clap_plugin_preset_load_t*) drum.p->get_extension(drum.p, CLAP_EXT_PRESET_LOAD);
+            CHECK(loader && loader->from_location(drum.p, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, patch.key),
+                  "load %s", patch.key);
+            drum.ev.param(0, fonic::Morph, position);
+            drum.ev.note(CLAP_EVENT_NOTE_ON, 0, 60, 1.0);
+            std::vector<float> audio;
+            for (int block = 0; block < 12; ++block)
+            {
+                drum.process(2048);
+                drum.ev.clear();
+                audio.insert(audio.end(), drum.l.begin(), drum.l.end());
+                audio.insert(audio.end(), drum.r.begin(), drum.r.end());
+            }
+            drum.p->stop_processing(drum.p);
+            drum.p->deactivate(drum.p);
+            drum.p->destroy(drum.p);
+            const auto top = peak(audio);
+            CHECK(top > 0.01 && top < 1, "%s at %.0f%% peak %.6g", patch.key, position, top);
+            return audio;
+        };
+        const auto start = render(0);
+        const bool paired = i >= fonic::kOriginalPresets + 16;
+        CHECK((render(100) != start) == paired, "Morph destination for %s", patch.key);
     }
 
     // Check the rendered transient as well as the stored attack. These hits

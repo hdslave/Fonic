@@ -134,7 +134,9 @@ def main():
 
     rows = []
     seen_keys = {}
-    for dp, _, fns in os.walk(SRC):
+    for dp, dirs, fns in os.walk(SRC):
+        if dp == SRC and "Flux Patches" in dirs:
+            dirs.remove("Flux Patches")  # gen_flux.py handles the extended presets
         for fn in sorted(fns):
             if not fn.lower().endswith(".vstpreset"):
                 continue

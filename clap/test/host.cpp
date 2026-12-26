@@ -5,6 +5,7 @@
 #include <sixteen/screen.h>
 #include <sixteen/screen-v1.h>
 #include "Morph.h"
+#include "presets.h"
 
 #include <algorithm>
 #include <cmath>
@@ -365,6 +366,46 @@ void browser()
     CHECK(f.save() == three, "three detents in one event are three presets");
 }
 
+void fluxBank()
+{
+    using namespace fonic;
+    Fonic f, fresh;
+    f.preset("snare-drum/sc-sd-zeroto9-short");
+    f.tap(120,16);
+    f.screen->selector_turn(f.p,1);
+    fresh.preset("flux/01-piston-kick");
+    CHECK(f.save() == fresh.save(), "Flux follows the last original sound");
+    f.tap(74,260);
+    f.tap(255,51);
+    CHECK(f.save() == fresh.save(), "eighth category opens on Piston Kick");
+    f.tap(714,18);
+    for (unsigned i = kOriginalPresets; i < kPresetCount; ++i)
+    {
+        const auto& patch = kPresets[i];
+        f.preset(patch.key);
+        for (const auto& extra : patch.advanced)
+            CHECK(f.value(extra.id) == extra.value, "%s control %u", patch.key, extra.id);
+        const auto state = f.save();
+        CHECK(fresh.load(state) && fresh.save() == state && fresh.name() == f.name(), "%s reopens", patch.key);
+        fresh.preset("bass-drum/ac-bd-china");
+        CHECK(fresh.save().size() == 3 + 33*12, "no residual pair or controls after %s", patch.key);
+    }
+    f.preset("flux/24-crowd-clap");
+    f.set(kEqFreq,0.43);
+    const auto paired = f.save();
+    f.preset("flux/07-pocket-clap");
+    f.screen->selector_push(f.p);
+    f.tap(630,232); // Revert
+    CHECK(f.save() == paired && f.value(Bursts) == 6, "Revert restores both sides and edits");
+    f.tap(240,232); // Swap
+    CHECK(f.value(Bursts) == 9 && f.value(Spacing) == 38, "Alloy supplies the second clap");
+    f.preset("flux/24-crowd-clap");
+    f.tap(47,232); // Copy A>B over the factory B
+    f.preset("bass-drum/ac-bd-china");
+    f.tap(240,232);
+    CHECK(f.value(Bursts) == 6, "browsing a single keeps a manually captured B");
+}
+
 void gestures()
 {
     using Reports = std::vector<std::pair<int, clap_id>>;
@@ -675,6 +716,7 @@ int main()
     valueText();
     changedTexts();
     presetName();
+    fluxBank();
     browser();
     gestures();
     snapMenu();

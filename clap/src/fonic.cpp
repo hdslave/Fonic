@@ -378,7 +378,7 @@ const char* const kFeatures[] = {CLAP_PLUGIN_FEATURE_INSTRUMENT, CLAP_PLUGIN_FEA
 // The id never changes once released: projects store it (SPEC 1, Format and binary). The vendor credits the author
 // of the plug-in Fonic was forked from.
 const clap_plugin_descriptor_t kDescriptor = {CLAP_VERSION_INIT, "io.github.minitonic.minitonic", "Fonic",
-                                              "hdslave x nicokaniak", "", "", "", "0.1.17",
+                                              "hdslave x nicokaniak", "", "", "", "0.2.0",
                                               "Microtonic-style drum voice: oscillator, noise, distortion, EQ",
                                               kFeatures};
 
@@ -582,7 +582,17 @@ class Fonic final : public tpl::PluginBase
         Dials a;
         for (unsigned i = 0; i < kParamCount; ++i)
             a[i] = i < kPresetValues ? clamp(i,kPresets[row].values[i]) : kParams[i].def;
+        for (auto setting : kPresets[row].advanced)
+            a[setting.id] = clamp(setting.id, setting.value);
         return a;
+    }
+
+    Dials factoryB(int row) const
+    {
+        auto b = factory(row);
+        for (auto setting : kPresets[row].b)
+            b[setting.id] = clamp(setting.id, setting.value);
+        return b;
     }
 
     void remember()
@@ -690,6 +700,16 @@ class Fonic final : public tpl::PluginBase
             {
                 remember();
                 auto vals = factory((int)i);
+                // A supplied pair replaces both sides. Leave a player's own B in
+                // place when browsing singles, but don't carry a factory B over.
+                if (kPresets[i].b.size())
+                {
+                    extras_.b = factoryB((int)i);
+                    extras_.hasB = true;
+                }
+                else if (extras_.hasB && preset_ >= 0 && kPresets[preset_].b.size()
+                         && extras_.b == factoryB(preset_))
+                    extras_.hasB = false;
                 for (unsigned j = 0; j < kParamCount; ++j)
                     if (extras_.locks[j]) vals[j] = undo_.a[j];
                 preset_ = (int)i;
@@ -817,7 +837,9 @@ class Fonic final : public tpl::PluginBase
 
     int presetByValues() const
     {
-        for (uint32_t i = 0; i < kPresetCount; ++i)
+        // Only legacy patches are identified by 23 values. Extended
+        // presets have a saved key even if the main dials are unchanged.
+        for (uint32_t i = 0; i < kOriginalPresets; ++i)
         {
             uint32_t j = 0;
             while (j < kPresetValues && value(j) == clamp(j, kPresets[i].values[j]))

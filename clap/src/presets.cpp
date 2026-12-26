@@ -13,8 +13,11 @@ namespace fonic
 {
 const Preset kPresets[] = {
 #include "preset_data.inc"
+#include "flux_data.inc"
 };
 const uint32_t kPresetCount = sizeof kPresets / sizeof kPresets[0];
+
+static_assert(kPresetCount == kOriginalPresets + 32);
 
 namespace
 {

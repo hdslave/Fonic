@@ -98,7 +98,7 @@ def state_xml(params):
     return "<PARAMETERS>\n" + rows + "</PARAMETERS>\n"
 
 
-def write_vstpreset(path, comp_bytes, cid=CID):
+def vstpreset_bytes(comp_bytes, cid=CID):
     # layout per Steinberg spec: header, chunk data, then the chunk list at the end
     header_size = 4 + 4 + 32 + 8
     comp_off = header_size
@@ -109,9 +109,13 @@ def write_vstpreset(path, comp_bytes, cid=CID):
     out += b"List" + struct.pack("<i", 1)
     out += b"Comp" + struct.pack("<q", comp_off) + struct.pack("<q", len(comp_bytes))
 
+    return out
+
+
+def write_vstpreset(path, comp_bytes, cid=CID):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "wb") as f:
-        f.write(out)
+        f.write(vstpreset_bytes(comp_bytes, cid))
 
 
 # The original factory voice held these three notes steady at 44.1 and 48 kHz.

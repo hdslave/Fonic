@@ -9,7 +9,7 @@ CLAP 1.2 instrument following the [sp16plugins](https://github.com/hdslave/sp16p
 - 66 parameters, 12 [encoder pages](#encoders), `clap.state`, note port
   (CLAP dialect), NOTE_END, choke (64-frame fade), `CLAP_PROCESS_SLEEP` when silent. One monophonic voice, last note
   retriggers; key 60 = pitch 0.
-- Screen page (org.sixteen.screen v1+v2) and the 430 factory presets are built in.
+- Screen page (org.sixteen.screen v1+v2) and 462 factory presets are built in.
 
 ## Encoders
 
@@ -35,6 +35,10 @@ again with the same page.
 | Oscillator 2 | Ratio | Fine | Mix | FM Depth | | | |
 
 Slot 7 is under SHIFT on hosts that offer it. Its controls are also buttons on the main screen.
+
+## Flux factory bank in 0.2.0
+
+Open **Presets → Flux**. Slots 431–446 are Pulse and 447–462 are Alloy. Each group follows the same 16-pad order, starting with two kicks. Each preset plays one voice. Alloy presets include a second sound. Play softly to move toward B or adjust Morph on Perform. [Pad guide and playing tips](../Presets/Flux.md)
 
 ## Advanced controls
 
@@ -248,7 +252,7 @@ The source attack times introduced in 0.1.3 softened some hits. 86 presets now u
 CLAP times on the affected oscillator and noise layers. The other 344 presets keep their 0.1.3
 settings. The envelope engine, optimized filter and pitch corrections are unchanged.
 
-Run `python3 tools/gen_presets.py` to regenerate the bank. `tools/clap_attacks.csv` lists the
+Run `python3 tools/gen_presets.py` to regenerate the original bank. Run `python3 -B tools/gen_flux.py` separately to rebuild Flux. `tools/clap_attacks.csv` lists the
 shorter times in milliseconds. A blank keeps the source value and zero gives an instant attack.
 Use `--source-attacks --output clap/build/source-attacks.inc` to compare with the 0.1.3 settings.
 Saved sessions keep their values. Save custom edits before reloading a factory preset.

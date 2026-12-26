@@ -1,11 +1,46 @@
-Fonic advanced controls (development build)
-===========================================
+Fonic 0.2.0 for the SP-16
+=========================
 
 A CLAP drum instrument for the SP-16: a Microtonic-style drum voice with a sine/triangle/saw oscillator, pitched
 sweep or random pitch modulation, a noise source through a resonant filter, distortion and EQ. One voice, the last
 note retriggers it; key 60 (middle C) plays the pitch set on OSC Freq.
 
 Fonic was called Minitonic before.
+
+Flux factory bank
+-----------------
+
+Open Presets and tap Flux. The original 430 sounds keep their numbers.
+Flux adds two sets of individual voices in matching order. Use one
+Fonic instance per track. Play note 60 for the sound as programmed.
+
+     431-446 Pulse          447-462 Alloy
+     01 Piston Kick         17 Arc Kick
+     02 Deep End Kick       18 Fault Sub
+     03 Canvas Snare        19 Chrome Snare
+     04 Teak Rim            20 Wire Rim
+     05 Pin Hat             21 Foil Hat
+     06 Mist Hat            22 Halo Hat
+     07 Pocket Clap         23 Relay Clap
+     08 Room Clap           24 Crowd Clap
+     09 Hide Tom            25 Orbit Tom
+     10 Clay Bongo          26 Drop Bongo
+     11 Palm Shaker         27 Ratchet
+     12 Tin Ride            28 Nickel Ride
+     13 Slide Bass          29 Fold Bass
+     14 Glass Keys          30 Ice Keys
+     15 Bubble Zap          31 Laser Zap
+     16 Air Brake           32 Jet Wash
+
+Try soft ghost notes on Canvas Snare. Hold Mist Hat and cut it short
+with note-off. Overlap notes on Slide Bass for a smooth pitch glide.
+
+Alloy loads both A and B, replacing any B you stored. Revert restores
+the last replacement. Load B alone takes the selected sound's A.
+Soft strikes move toward B. To compare, play full velocity with no
+pressure. Try Morph at 0 and 100 on Crowd Clap for six close bursts
+or nine spaced taps. Pressure brings out FM on Fold Bass. On Laser
+Zap, turn Morph between strikes to reverse the sweep.
 
 Advanced controls
 -----------------
