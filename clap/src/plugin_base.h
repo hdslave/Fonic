@@ -18,6 +18,8 @@
 #include <sixteen/screen.h>
 
 #include <algorithm>
+#include <array>
+#include <bitset>
 #include <atomic>
 #include <cstdint>
 
@@ -60,7 +62,17 @@ struct PluginDef
     uint8_t stateVersion; // the first byte of the saved state; raise it when the meaning of a saved value changes
 };
 
-constexpr uint32_t kMaxParams = 40;
+constexpr uint32_t kLegacyCount = 33;
+constexpr uint32_t kMaxParams = 66;
+using Rows = std::bitset<kMaxParams>;
+struct Extras
+{
+    std::array<double, kMaxParams> b{};
+    Rows locks;
+    uint32_t seed = 0;
+    bool hasB = false;
+    int audition = 0; // temporary, excluded from saved state
+};
 constexpr uint32_t kMaxFrames = 64; // the largest block: hosts call activate(rate, 1, 64) (SPEC 3, Audio)
 
 // The number of parameters in a table, for PluginDef::paramCount; a table larger than kMaxParams does not compile.
@@ -142,10 +154,17 @@ class PluginBase
     bool paramEvent(const clap_event_header_t* e);
     // Render up to each event and handle it in host order. Redundant parameter
     // values can share the same audio span. [audio]
-    template <class Render, class Handle> void slices(const clap_process_t* p, Render&& render, Handle&& handle);
+    template <class Render, class Handle, class Routed> void slices(const clap_process_t* p, Render&& render, Handle&& handle, Routed&& expressionRouted);
 
     // Sets every parameter at once, e.g. from a bundled preset [main]. Values are clamped to their ranges.
     void setAllFromMain(const double* values);
+    Extras extras_; // main thread
+    const Extras& audioExtras() const { return committed_; }
+    virtual void onExtrasChanged() {}
+    void markDirty() const;
+    void publishExtras();
+    void publishOnly(bool persist = true);
+
     double clamp(uint32_t index, double value) const;
 
     const clap_host_t* host_;
@@ -163,7 +182,7 @@ class PluginBase
     // than the host's value, so telling it would leave the host's copy on the stale value while the
     // engine plays the host's. sendScreenEdits drops those VALUEs (gesture boundaries still pass).
     bool sendQueuedEdits(const clap_output_events_t* out, const clap_input_events_t* in, uint32_t r, uint32_t w);
-    uint64_t hostRows(const clap_input_events_t* in) const;
+    Rows hostRows(const clap_input_events_t* in) const;
     void setFromHost(uint32_t index, double value);
     void askForFlush();
     bool saveState(const clap_ostream_t* stream) const;
@@ -191,6 +210,15 @@ class PluginBase
     // The host event path updates applied_ directly.
     std::atomic<uint32_t> mainRevision_{0};
     uint32_t audioRevision_ = 0;
+    std::atomic<uint32_t> lastRow_{kMaxParams};
+    // Only the writer and reader touch their respective slots. The third
+    // travels between them, with the high bit indicating a new snapshot.
+    Extras snapshots_[3], committed_;
+    bool pendingExtras_ = false;
+    unsigned writer_ = 1, reader_ = 0;
+    std::atomic<unsigned> middle_{2};
+    void receiveExtras();
+    void commitExtras();
     double applied_[kMaxParams]; // what the audio side has seen; [audio] (or [main] while not active)
     std::atomic<bool> redrawAsked_{false};
     clap_plugin_t plugin_;
@@ -198,7 +226,7 @@ class PluginBase
     friend struct Glue;
 };
 
-template <class Render, class Handle> void PluginBase::slices(const clap_process_t* p, Render&& render, Handle&& handle)
+template <class Render, class Handle, class Routed> void PluginBase::slices(const clap_process_t* p, Render&& render, Handle&& handle, Routed&& expressionRouted)
 {
     const uint32_t frames = p->frames_count;
     const uint32_t count = p->in_events ? p->in_events->size(p->in_events) : 0;
@@ -208,15 +236,35 @@ template <class Render, class Handle> void PluginBase::slices(const clap_process
         // Read each host event once. Keep equal-time events in host order
         // and apply out-of-block events after the last sample.
         const auto* e = p->in_events->get(p->in_events, i);
+        if (!e || e->size < sizeof *e || e->space_id != CLAP_CORE_EVENT_SPACE_ID) continue;
         // A repeated host value needs no DSP boundary. The screen can
         // race the audio thread, so coalesce only when both copies agree.
-        if (e->space_id == CLAP_CORE_EVENT_SPACE_ID && e->type == CLAP_EVENT_PARAM_VALUE)
+        if (e->type == CLAP_EVENT_PARAM_VALUE)
         {
+            if (e->size < sizeof(clap_event_param_value_t)) continue;
             const auto* v = reinterpret_cast<const clap_event_param_value_t*>(e);
             const clap_id id = v->param_id;
-            if (id < def_.paramCount && def_.params[id].id == id &&
-                v->value == applied_[id] && v->value == value(id))
+            if (id < def_.paramCount && def_.params[id].id == id)
+            {
+                if (v->value == applied_[id] && v->value == value(id)) continue;
+                const uint32_t end = std::min(frames,e->time);
+                if (end > frame) { render(frame,end); frame = end; }
+                setFromHost(id,v->value);
                 continue;
+            }
+        }
+        else if ((e->type <= CLAP_EVENT_NOTE_CHOKE && e->size < sizeof(clap_event_note_t)) ||
+                 (e->type == CLAP_EVENT_TRANSPORT && e->size < sizeof(clap_event_transport_t))) continue;
+        if (e->type == CLAP_EVENT_NOTE_EXPRESSION)
+        {
+            if (e->size < sizeof(clap_event_note_expression_t)) continue;
+            // Store incoming pressure and tuning in order. Without a route
+            // there is no audible change that needs a render boundary.
+            if (!expressionRouted())
+            {
+                handle(e);
+                continue;
+            }
         }
         const uint32_t end = std::min(frames, e->time);
         if (end > frame)

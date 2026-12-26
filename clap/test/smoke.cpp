@@ -4,8 +4,10 @@
 // This does NOT replace sp16plugins-check (conformance kit); run that too on Linux/macOS or in the toolchain image.
 #include <clap/clap.h>
 #include <sixteen/screen.h>
+#include <sixteen/screen-v1.h>
 #include "snap.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -24,6 +26,14 @@ struct Events
     std::vector<clap_event_note_t> notes;
     std::vector<clap_event_param_value_t> params;
     std::vector<clap_event_transport_t> tempos;
+    std::vector<clap_event_note_expression_t> expression;
+    void pressure(uint32_t t, int id, double value, int key=-1)
+    {
+        clap_event_note_expression_t e{};
+        e.header = {sizeof e, t, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_NOTE_EXPRESSION, 0};
+        e.note_id = -1; e.key = (int16_t)key; e.expression_id = id; e.value = value;
+        expression.push_back(e);
+    }
     std::vector<clap_event_param_gesture_t> gestures;
     std::vector<const clap_event_header_t*> list;
     clap_input_events_t in{};
@@ -48,7 +58,7 @@ struct Events
             return true;
         };
     }
-    void clear() { notes.clear(); params.clear(); tempos.clear(); gestures.clear(); list.clear(); }
+    void clear() { expression.clear(); notes.clear(); params.clear(); tempos.clear(); gestures.clear(); list.clear(); }
     void tempo(uint32_t time, double bpm)
     {
         clap_event_transport_t t{};
@@ -85,6 +95,7 @@ struct Events
         for (auto& p : params) list.push_back(&p.header); // a value sent with a note at the same frame applies to it
         for (auto& t : tempos) list.push_back(&t.header);
         for (auto& n : notes) list.push_back(&n.header);
+        for (auto& e : expression) list.push_back(&e.header);
         for (size_t i = 1; i < list.size(); ++i)
             for (size_t j = i; j > 0 && list[j - 1]->time > list[j]->time; --j) std::swap(list[j - 1], list[j]);
     }
@@ -171,7 +182,7 @@ int main()
     CHECK(ap->count(a.p, false) == 1 && ap->count(a.p, true) == 0, "one output port, no input");
     CHECK(np->count(a.p, true) == 1, "one note input");
     const uint32_t nParams = pa->count(a.p);
-    CHECK(nParams == 33, "param count %u", nParams);
+    CHECK(nParams == 66, "param count %u", nParams);
     for (uint32_t i = 0; i < nParams; ++i)
     {
         clap_param_info_t info;
@@ -180,7 +191,7 @@ int main()
         CHECK(pa->value_to_text(a.p, info.id, info.default_value, text, sizeof text) && text[0], "text of %s", info.name);
         CHECK(info.default_value >= info.min_value && info.default_value <= info.max_value, "default range %s", info.name);
     }
-    CHECK(rc->count(a.p) == 6, "six encoder pages");
+    CHECK(rc->count(a.p) == 12, "twelve encoder pages");
     {   // The public name moved to Fonic in 0.1.16; the id stays, because projects find the plug-in by it.
         const auto* f = static_cast<const clap_plugin_factory_t*>(clap_entry.get_factory(CLAP_PLUGIN_FACTORY_ID));
         const auto* d = f->get_plugin_descriptor(f, 0);
@@ -194,9 +205,12 @@ int main()
             {"Output", {14, 15, 17, 16, 18, 19, no, no}},    // Mix, EQ Freq, Distort, EQ Gain, Level, Pan
             {"Oscillator", {0, 1, 3, 4, 5, 6, 2, no}},       // Waveform, Freq, Mod Amount, Mod Rate, Attack, Decay, Shape
             {"Noise", {7, 8, 9, 10, 11, 12, 13, no}},        // Mode, Freq, Q, Env Shape, Attack, Decay, Stereo
-            {"Velocity", {20, 21, 22, no, no, no, no, no}},  // Osc, Noise, Mod
+            {"Velocity", {20, 21, 22, 33, 34, 35, no, no}},  // Osc, Noise, Mod
             {"Snap Pitch", {23, 24, 25, 26, 27, 28, no, no}},
-            {"Snap Time", {29, 30, 31, 32, no, no, no, no}}};
+            {"Snap Time", {29, 30, 31, 32, no, no, no, no}},
+            {"Filter", {36,37,38,39,40,41,no,no}}, {"Play", {42,43,44,45,46,47,no,no}},
+            {"Perform", {48,49,50,no,no,no,no,no}}, {"Pitch + Clap", {51,52,53,54,55,no,no,no}},
+            {"Attack", {56,57,58,59,60,61,no,no}}, {"Oscillator 2", {62,63,64,65,no,no,no,no}}};
         uint32_t i = 0;
         for (const auto& want : kExpected)
         {
@@ -207,6 +221,202 @@ int main()
                 CHECK(page.param_ids[k] == want.ids[k], "%s slot %d has parameter %u", want.name, k + 1, page.param_ids[k]);
             ++i;
         }
+    }
+
+    {
+        Run gated;
+        gated.p = make(sr);
+        gated.ev.param(0,42,1);
+        gated.ev.param(0,43,1);
+        gated.ev.note(CLAP_EVENT_NOTE_ON,0,60,1,9);
+        gated.ev.note(CLAP_EVENT_NOTE_ON,12,60,1,10);
+        gated.ev.note(CLAP_EVENT_NOTE_OFF,19,60,1,9);
+        gated.process(128);
+        CHECK(gated.ev.noteEnds == 1 && peak(gated.l,90)>0, "old off cannot release the replacement");
+        gated.ev.clear();
+        gated.ev.note(CLAP_EVENT_NOTE_OFF,3,60,1,10);
+        gated.process(64);
+        CHECK(gated.ev.noteEnds == 2 && gated.ev.lastEnd == 47 && peak(gated.l,47)==0 &&
+              gated.last == CLAP_PROCESS_SLEEP, "1ms gated release ends once at its last frame");
+        gated.p->stop_processing(gated.p); gated.p->deactivate(gated.p); gated.p->destroy(gated.p);
+    }
+    auto play = [&](std::initializer_list<std::pair<int,double>> values, int split, float velocity,
+                    int expression = -1, int key = -1) {
+        Run run;
+        run.p = make(sr);
+        run.ev.param(0,8,0.6);
+        for (auto v : values) run.ev.param(0,v.first,v.second);
+        run.ev.note(CLAP_EVENT_NOTE_ON,0,55,velocity);
+        if (expression >= 0) run.ev.pressure(0,expression,1,key);
+        std::vector<float> result;
+        for (int i=0; i<4096; i+=split)
+        {
+            run.process(std::min(4096-i,split));
+            run.ev.clear();
+            for (size_t j=0;j<run.l.size();++j)
+            {
+                result.push_back(run.l[j]);
+                result.push_back(run.r[j]);
+            }
+        }
+        run.p->stop_processing(run.p); run.p->deactivate(run.p); run.p->destroy(run.p);
+        return result;
+    };
+    const auto dry = play({},64,0.4f);
+    for (int id : {33,34,35,36,37,40,41})
+    {
+        const auto enabled = play({{id,1}},64,0.4f);
+        CHECK(enabled != dry && peak(enabled)<10, "route %d audible and finite",id);
+        CHECK(enabled == play({{id,1}},37,0.4f), "route %d follows the hit clock",id);
+        if (id <= 35) CHECK(dry == play({{id,1}},64,1.f), "full velocity unchanged %d",id);
+    }
+    auto effect = [&](std::initializer_list<std::pair<int,double>> a, const char* name) {
+        const auto audio = play(a,64,0.4f);
+        CHECK(audio != dry && std::all_of(audio.begin(),audio.end(),[](float x) {
+            return std::isfinite(x) && std::fabs(x)<10; }),"%s sounds and stays finite",name);
+        for (int n : {1,2,3,4,7,15,37})
+            CHECK(audio == play(a,n,0.4f),"%s partition %d",name,n);
+    };
+    effect({{51,36},{52,33},{2,1},{3,0.63}},"sweep and sine");
+    effect({{51,-48},{52,2},{2,2},{3,0.63}},"sweep and random");
+    effect({{64,75},{62,1.5},{63,-54}},"ratio oscillator");
+    CHECK(play({{62,9},{63,-75}},64,0.4f)==dry,"silent oscillator skips its ratio");
+    effect({{65,75}},"FM only");
+    effect({{51,72},{62,16},{64,75},{65,100},{13,1},{58,40},{61,75},{37,-5},{0,2},{9,1}},"combined extreme");
+    effect({{56,90}},"phase");
+    effect({{57,50}},"jitter");
+    effect({{58,60},{59,5555},{60,6}},"click");
+    effect({{61,75}},"punch");
+    effect({{10,2},{53,5},{54,13.5},{55,1.4}},"manual clap");
+    CHECK(play({{10,2},{53,1}},64,0.4f)==dry,"single burst goes straight to tail");
+    CHECK(play({{10,2},{11,0.5}},64,0.4f)==play({{10,2},{11,0.5},{54,3},{55,1}},64,0.4f),"Auto ignores manual settings");
+    CHECK(play({{44,1}},64,0.4f,CLAP_NOTE_EXPRESSION_TUNING) != dry,"tuning moves the pitch");
+    CHECK(play({},64,0.4f,CLAP_NOTE_EXPRESSION_TUNING) == dry,"opt-in bend");
+    CHECK(play({{47,1},{48,30}},64,0.4f,CLAP_NOTE_EXPRESSION_PRESSURE) != dry,"channel pressure");
+    CHECK(play({{47,1},{48,30}},64,0.4f,CLAP_NOTE_EXPRESSION_PRESSURE,33) == dry,"unrelated key");
+
+    // An unrouted event can share a render span, but its channel value
+    // must still reach a later note when routing is switched on.
+    for (int kind : {CLAP_NOTE_EXPRESSION_PRESSURE,CLAP_NOTE_EXPRESSION_TUNING})
+    {
+        auto routed = [&](int when) {
+            Run r;
+            r.p = make(sr);
+            r.ev.note(CLAP_EVENT_NOTE_ON,0,53);
+            if (when >= 0) r.ev.pressure(when,kind,kind == CLAP_NOTE_EXPRESSION_PRESSURE ? 1 : 7);
+            r.ev.param(49,44,1);
+            r.ev.param(49,47,3);
+            r.ev.param(49,48,100);
+            r.ev.note(CLAP_EVENT_NOTE_ON,50,60);
+            r.process(256);
+            r.p->stop_processing(r.p); r.p->deactivate(r.p); r.p->destroy(r.p);
+            return r.l;
+        };
+        const auto delayed = routed(32);
+        CHECK(delayed == routed(49) && delayed != routed(-1),"cached channel expression %d",kind);
+    }
+
+    // An overlapping legato note keeps its decay. After a release the next
+    // strike gets new times even if the previous envelope is still sounding.
+    {
+        Run r;
+        r.p = make(sr);
+        const auto* ui = static_cast<const sixteen_plugin_screen_v1_t*>(r.p->get_extension(r.p,SIXTEEN_EXT_SCREEN_V1));
+        ui->on_open(r.p);
+        ui->selector_push(r.p);
+        ui->touch(r.p,SIXTEEN_TOUCH_DOWN,450,15); // Velocity
+        ui->touch(r.p,SIXTEEN_TOUCH_UP,450,15);
+        std::vector<uint32_t> pixels(780*285);
+        sixteen_screen_surface_v1_t surface{pixels.data(),780,285,780,0};
+        auto hitDisplay = [&] {
+            r.process(64);
+            r.ev.clear();
+            ui->render(r.p,&surface,true);
+            return std::vector<uint32_t>(pixels.begin()+780*156,pixels.begin()+780*178);
+        };
+        r.ev.param(0,33,2);
+        r.ev.param(0,45,1);
+        r.ev.note(CLAP_EVENT_NOTE_ON,0,60,1);
+        const auto first = hitDisplay();
+        r.ev.note(CLAP_EVENT_NOTE_ON,0,62,0.4);
+        CHECK(hitDisplay()==first,"legato retains decay readout");
+        r.ev.note(CLAP_EVENT_NOTE_OFF,0,62);
+        r.ev.note(CLAP_EVENT_NOTE_ON,0,62,0.4);
+        CHECK(hitDisplay()!=first,"release then retrigger refreshes decay readout");
+        ui->on_close(r.p);
+        r.p->stop_processing(r.p); r.p->deactivate(r.p); r.p->destroy(r.p);
+    }
+
+    // Drive the actual screen, state handoff and note path together.
+    auto paired = [&](double position, int listen, bool lock, float velocity, int route) {
+        Run r;
+        r.p = make(sr);
+        const auto* ui = static_cast<const sixteen_plugin_screen_t*>(r.p->get_extension(r.p,SIXTEEN_EXT_SCREEN));
+        ui->on_open(r.p,780,285);
+        r.ev.param(0,8,0.6);
+        r.ev.param(0,64,77);
+        r.ev.param(0,65,32);
+        r.process(64);
+        r.ev.clear();
+        ui->selector_push(r.p);
+        const auto tap = [&](int x, int y) {
+            ui->touch(r.p,SIXTEEN_TOUCH_DOWN,x,y);
+            ui->touch(r.p,SIXTEEN_TOUCH_UP,x,y);
+        };
+        tap(50,232);
+        if (lock) { tap(705,45); tap(48,262); }
+        if (listen) tap(48+97*(listen+2),232);
+        r.ev.param(0,64,0); r.ev.param(0,65,0); r.ev.param(0,49,position);
+        if (route == 1) r.ev.param(0,50,-100);
+        if (route == 2)
+        {
+            r.ev.param(0,47,4); r.ev.param(0,48,100);
+            r.ev.pressure(0,CLAP_NOTE_EXPRESSION_PRESSURE,1);
+            r.process(1); r.ev.clear();
+        }
+        r.ev.note(CLAP_EVENT_NOTE_ON,0,55,velocity);
+        std::vector<float> result;
+        for (int i=0; i<64; ++i)
+        {
+            r.process(64);
+            r.ev.clear();
+            for (int j=0;j<64;++j)
+            {
+                result.push_back(r.l[j]);
+                result.push_back(r.r[j]);
+            }
+        }
+        ui->on_close(r.p);
+        r.p->stop_processing(r.p); r.p->deactivate(r.p); r.p->destroy(r.p);
+        return result;
+    };
+    const auto endpoint = play({{64,77},{65,32}},64,0.4f);
+    CHECK(paired(0,0,false,.4f,0)==dry,"A at zero");
+    CHECK(paired(100,0,false,.4f,0)==endpoint,"B at maximum");
+    CHECK(paired(90,1,false,.4f,0)==dry && paired(0,2,false,.4f,0)==endpoint,"audition A or B");
+    CHECK(paired(100,0,true,.4f,0)==dry,"locked page excludes both upper rows");
+    CHECK(paired(0,0,false,0,1)==endpoint && paired(0,0,false,.4f,2)==endpoint,
+          "velocity and pre-note pressure reach B");
+    for (int id : {7,-1})
+    {
+        Run r;
+        r.p = make(sr);
+        r.ev.param(0,42,1); r.ev.param(0,43,900);
+        r.ev.param(0,45,1); r.ev.param(0,46,10);
+        r.ev.note(CLAP_EVENT_NOTE_ON,0,48,1,6);
+        r.ev.note(CLAP_EVENT_NOTE_ON,32,55,1,7);
+        r.ev.note(CLAP_EVENT_NOTE_OFF,33,48,0,6);
+        r.ev.note(CLAP_EVENT_NOTE_CHOKE,35,55,0,8);
+        r.process(128);
+        CHECK(r.ev.noteEnds==1 && peak(r.l,100)>0,"ignore late release and wrong choke");
+        r.ev.clear();
+        r.ev.note(CLAP_EVENT_NOTE_OFF,0,-1,0,-1);
+        r.ev.note(CLAP_EVENT_NOTE_CHOKE,5,id<0?-1:55,0,id);
+        if (id < 0) r.ev.notes.back().port_index = r.ev.notes.back().channel = -1;
+        r.process(128);
+        CHECK(r.ev.noteEnds==2 && r.ev.lastEnd==68 && peak(r.l,69)==0 &&
+              r.last==CLAP_PROCESS_SLEEP,"choke %d overrides release",id);
+        r.p->stop_processing(r.p); r.p->deactivate(r.p); r.p->destroy(r.p);
     }
 
     // a hit sounds, ends exactly once, and the plug-in then sleeps

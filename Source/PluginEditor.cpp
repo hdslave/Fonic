@@ -567,12 +567,55 @@ FonicAudioProcessorEditor::FonicAudioProcessorEditor (FonicAudioProcessor& p)
     }
 
     audioProcessor.snapRestored.addChangeListener (this);
-    setSize (1024, 377);
+    juce::Array<juce::Component*> mainControls;
+    for (auto* child : getChildren())
+        if (child->isVisible()) mainControls.add (child);
+    advancedPanel.setLookAndFeel (&advancedStyle);
+    addChildComponent (advancedPanel);
+    int row = 0;
+    for (const auto& spec : fonic::advanced)
+    {
+        auto* control = advancedControls.add (new Control());
+        auto* label = advancedLabels.add (new juce::Label (spec.key, spec.name));
+        const int x = 6 + (row/11)*339, y = 5 + (row%11)*33;
+        label->setBounds (x,y,132,30);
+        auto& slider = control->slider;
+        slider.setBounds (x+132,y,200,30);
+        slider.setSliderStyle (juce::Slider::LinearHorizontal);
+        slider.setTextBoxStyle (juce::Slider::TextBoxRight,false,80,24);
+        advancedPanel.addAndMakeVisible (*label);
+        advancedPanel.addAndMakeVisible (slider);
+        control->attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+            audioProcessor.apvts,spec.key,slider);
+        const auto id = (unsigned)row + fonic::VelBody;
+        if (id == fonic::Bursts)
+            slider.textFromValueFunction = [](double v) { return v > 0 ? juce::String ((int)v) : juce::String ("Auto"); };
+        else if (! fonic::steppedControl (id))
+            slider.textFromValueFunction = [spec, id](double v) {
+                const int places = id == fonic::Ratio ? 3 : std::abs (v) >= 100 ? 0 : 2;
+                return juce::String (v, places) + (spec.unit[0] ? " " : "") + spec.unit;
+            };
+        slider.updateText();
+        slider.setDoubleClickReturnValue (true,spec.initial);
+        ++row;
+    }
+    for (auto* button : { &advancedButton,&captureButton,&clearButton }) addAndMakeVisible (*button);
+    advancedButton.onClick = [this, mainControls] {
+        const bool showAdvanced = !advancedPanel.isVisible();
+        for (auto* child : mainControls) child->setVisible (!showAdvanced);
+        advancedPanel.setVisible (showAdvanced);
+        advancedButton.setButtonText (advancedPanel.isVisible() ? "Main" : "Advanced");
+        repaint();
+    };
+    captureButton.onClick = [this] { audioProcessor.captureB(); repaint(); };
+    clearButton.onClick = [this] { audioProcessor.clearB(); repaint(); };
+    setSize (1024, 414);
 }
 
 FonicAudioProcessorEditor::~FonicAudioProcessorEditor()
 {
     audioProcessor.snapRestored.removeChangeListener (this);
+    advancedPanel.setLookAndFeel (nullptr);
     setLookAndFeel (nullptr);
 }
 
@@ -623,7 +666,13 @@ FonicAudioProcessorEditor::Control* FonicAudioProcessorEditor::findControl (cons
 void FonicAudioProcessorEditor::paint (juce::Graphics& g)
 {
     using LF = FonicLookAndFeel;
-    const int H = getHeight();
+    const int H = 377;
+    g.fillAll (juce::Colour (0xff0a1833));
+    g.setColour (juce::Colours::white);
+    g.drawText (audioProcessor.hasB() ? "Editing A     /     B stored" : "Editing A     /     B empty",
+                174,380,390,28,juce::Justification::centredLeft);
+    if (advancedPanel.isVisible()) return;
+    g.reduceClipRegion (0,0,1024,H);
 
     g.setGradientFill (juce::ColourGradient (LF::panelTop, 0.0f, 0.0f, LF::panelBottom, 0.0f, (float) H, false));
     g.fillAll();
@@ -708,6 +757,10 @@ void FonicAudioProcessorEditor::paint (juce::Graphics& g)
 
 void FonicAudioProcessorEditor::resized()
 {
+    advancedPanel.setBounds (0,0,1024,377);
+    advancedButton.setBounds (12,381,143,28);
+    captureButton.setBounds (716,381,145,28);
+    clearButton.setBounds (867,381,144,28);
     auto place = [this] (const char* id, int x, int y, int w, int h) { findControl (id)->slider.setBounds (x, y, w, h); };
 
     // pitch snap global selectors

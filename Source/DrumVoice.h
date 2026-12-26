@@ -6,6 +6,7 @@
 // osc/noise mix -> proprietary-style distortion -> EQ -> level/pan.
 // Plain C++ with no framework dependencies, so the SP-16 CLAP port can use it as-is.
 
+#include "AdvancedControls.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -55,7 +56,7 @@ public:
     {
         sr = sampleRate > 1000.0 ? sampleRate : 44100.0;
         // Clap bursts fall at 0.95 dB/ms independently of retrigger spacing.
-        burstDecayCoef = (float) std::pow (std::pow (10.0, -0.95 / 20.0), 1000.0 / sr);
+        automaticFall = (float) std::pow (std::pow (10.0, -0.95 / 20.0), 1000.0 / sr);
         stereoRamp = (int) std::ceil (0.0015 * sr);
         invStereoRamp = 1.0f / (float) stereoRamp;
         smoothCoef = 1.0f - (float) std::exp (-1.0 / (0.005 * sr));
@@ -70,6 +71,11 @@ public:
         noiseLevelComp = (float) std::sqrt (sr / 44100.0); // constant noise spectral density; 44.1 kHz is Microtonic's reference
         reset();
     }
+
+    // Same bounded polynomial as the oscillator. Used on control-rate
+    // targets only, never to re-map a stored legacy dial.
+    static float ratioForOctaves (float x) { return fastExp2 (x); }
+    static float octavesForRatio (float x) { return fastLog2 (x); }
 
     void setParams (const Params& p)
     {
@@ -88,6 +94,14 @@ public:
     }
 
     // The host can change pan independently without remapping the patch.
+    void setCutoff (float hz)
+    {
+        if (params.noiseFiltFreq == hz) return;
+        params.noiseFiltFreq = hz;
+        panOnly = false;
+        liveEdit = edited = true;
+    }
+
     void setPan (float pan)
     {
         if (! liveEdit) panOnly = true;
@@ -114,6 +128,8 @@ public:
 
         stereoWidth = params.noiseStereo ? stereoRamp : 0;
         oscPhase = 0.125f;
+        secondOn = false;
+        attackLeft = sweepLeft = 0;
         modEnv = 1.0f;
         modLfoS = 1.0f; // sine modulation starts at maximum excursion
         modLfoC = 0.0f;
@@ -122,6 +138,7 @@ public:
             randomModState = nextNoise (modNoiseState);
 
         startExpEnv (oscEnv, attackSamples (params.oscAttackMs), decaySamples (params.oscDecayMs));
+        burstDecayCoef = automaticFall;
         startNoiseEnv();
 
         // All three velocity routes use the same distance from full scale.
@@ -156,6 +173,70 @@ public:
         sPan = params.pan;
         active = true;
     }
+
+    // Called only after an extended trigger. The last burst starts the normal tail.
+    void startStrike (const fonic::Settings& a)
+    {
+        using namespace fonic;
+        oscPhase = a[Phase] * (1.0 / 360.0);
+        if (a[Jitter]) oscPhase += nextNoise (phaseSeed) * (0.005 * a[Jitter]);
+        oscPhase -= std::floor (oscPhase);
+        updateSecond (a, true);
+        if (a[Sweep])
+        {
+            sweepLeft = attackSamples (a[SweepTime]);
+            sweepScale = 1.f / std::max (1, sweepLeft);
+            sweepDepth = a[Sweep] * (1.f / 12.f);
+        }
+        if (a[Click] || a[Punch])
+        {
+            attackLeft = attackSamples (a[Length]);
+            attackScale = 1.f / std::max (1, attackLeft - 1);
+            impulse = 0;
+            brightness = 1.f - std::exp (-twoPi * a[Tone] / (float) sr);
+            tickGain = a[Click] * 0.003f;
+            punchGain = a[Punch] * 0.01f;
+        }
+        if (noiseEnv.shape == 2 && a[Bursts] > 0)
+        {
+            clap = {};
+            clap.period = std::max (1.0, sr * 0.001 * a[Spacing]);
+            noiseEnv.attackSamples = (int) ((a[Bursts]-1)*clap.period + 0.5);
+            burstDecayCoef = dbToGain (-a[Fall] * (float) (1000.0 / sr));
+        }
+    }
+
+    void updateSecond (const fonic::Settings& a, bool strike = false)
+    {
+        using namespace fonic;
+        const float mix = a[Second]*0.01f;
+        const float fm = a[FM]*0.01f;
+        if (!secondOn && !mix && !fm) return;
+        const float ratio = a[Ratio] * fastExp2 (a[Fine] / 1200.f);
+        if (strike || !secondOn)
+        {
+            phase2 = oscPhase;
+            secondMix = strike ? mix : 0;
+            secondFM = strike ? fm : 0;
+            secondRatio = ratio;
+            secondRamp = 0;
+            secondOn = true;
+        }
+        else if (targetMix == mix && targetRatio == ratio && targetFM == fm) return;
+        targetFM = fm;
+        targetMix = mix;
+        targetRatio = ratio;
+        if (!strike)
+        {
+            secondRamp = 32;
+            fmStep = (fm - secondFM) * (1.f/32);
+            mixStep = (mix - secondMix) * (1.f/32);
+            ratioStep = (ratio - secondRatio) * (1.f/32);
+        }
+    }
+
+    // Only read on the audio thread, immediately after a trigger.
+    const Params& hitTargets() const { return params; }
 
     void noteOff() {} // one-shot drum voice: envelopes ignore note-off, like Microtonic
 
@@ -198,16 +279,22 @@ public:
         return processSpans<false> (outL, outR, numSamples);
     }
 
-    float getTailSeconds() const
+    float getTailSeconds (const fonic::Settings* strike = nullptr) const
     {
         const double osc = params.oscAttackMs + params.oscDecayMs * tailRatio;
-        const double noise = params.noiseAttackMs + params.noiseDecayMs *
+        const bool manual = strike && params.noiseEnvShape == 2 && (*strike)[fonic::Bursts] > 0;
+        const double intro = manual ? ((*strike)[fonic::Bursts]-1)*(*strike)[fonic::Spacing] : params.noiseAttackMs;
+        const double noise = intro + params.noiseDecayMs *
                              (params.noiseEnvShape == 1 ? 1.0 : tailRatio);
         return (float) (std::max (osc, noise) * 0.001 + 0.1);
     }
 
     void reset()
     {
+        secondOn = false;
+        attackLeft = sweepLeft = 0;
+        phaseSeed = 0x51ed270bu;
+        clickSeed = 0xc12c3021u;
         active = false;
         controlKeyValid = false;
         step.freq = compCacheF = -1.0f;
@@ -588,6 +675,22 @@ private:
         // Scale the eight rounded samples in two vectors. The envelope
         // recurrence still runs in double. NEON multiplies require
         // round-to-nearest with flush-to-zero, unlike scalar VFP.
+        if constexpr (!scaled)
+        {
+            // No gain lane needed. Use sixteen VFP lanes for a full half tick.
+            for (; n >= 16; n -= 16)
+            {
+                __asm__ volatile (
+                    ".irp lane,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15\n\t"
+                    "vcvt.f32.f64 s\\lane, %P[value]\n\t"
+                    "vmul.f64 %P[value], %P[value], %P[coef]\n\t"
+                    ".endr\n\t"
+                    "vstmia %[ptr]!, {s0-s15}"
+                    : [ptr] "+&r" (dst), [value] "+&w" (v)
+                    : [coef] "w" (coef)
+                    : "q0", "q1", "q2", "q3", "memory");
+            }
+        }
         const bool vectorGain = ! scaled || (n >= 8 && neonMode());
         for (; vectorGain && n >= 8; n -= 8)
         {
@@ -2184,6 +2287,9 @@ private:
         const auto drive = vld1_dup_f32 (&shaper.drive);
         const auto makeup = vld1_dup_f32 (&shaper.gain);
         const auto bias = vld1_dup_f32 (&shaper.bias);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC unroll 2
+#endif
         for (int i = 0; i < count; ++i)
         {
             rng = vmla_u32 (vdup_n_u32 (1013904223u), rng, vdup_n_u32 (1664525u));
@@ -2252,6 +2358,9 @@ private:
             first = float32x4_t { held.input, held.band, held.low, 0.0f };
             change = vsubq_f32 (vmulq_n_f32 (weights, noiseFiltGain), first);
         }
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC unroll 2
+#endif
         for (int i = 0; i < count; ++i)
         {
             rng = vmla_u32 (seed, rng, factor);
@@ -2369,6 +2478,9 @@ private:
         float32x2_t z1 = vld1_f32 (eqZ1), z2 = vld1_f32 (eqZ2);
         auto damping = vld1_dup_f32 (&eqDamping), a2 = vld1_dup_f32 (&eqA2);
         auto step = vld1_dup_f32 (&eqStep), wet = vld1_dup_f32 (&eqWet);
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC unroll 2
+#endif
         for (int i = 0; i < count; ++i)
         {
             if (gliding) wet = vld1_dup_f32 (sweep->wet + i);
@@ -2442,12 +2554,8 @@ private:
 
     // The same octave reduction and polynomial as fastExp2, four
     // independent pitch samples at a time. No horizontal rounding.
-    static float32x4_t pitchRatios (float32x4_t octaves)
+    static float32x4_t octaveRatios (float32x4_t x, float32x4_t half)
     {
-        const auto x = vmaxq_f32 (vdupq_n_f32 (-60.0f), vminq_f32 (octaves, vdupq_n_f32 (60.0f)));
-        // Copy each sign bit onto 0.5, exactly like scalar copysign.
-        const auto sign = vandq_u32 (vreinterpretq_u32_f32 (x), vdupq_n_u32 (0x80000000u));
-        const auto half = vreinterpretq_f32_u32 (vorrq_u32 (sign, vreinterpretq_u32_f32 (vdupq_n_f32 (0.5f))));
         const auto i = vcvtq_s32_f32 (vaddq_f32 (x, half));
         const auto f = vsubq_f32 (x, vcvtq_f32_s32 (i));
         auto p = vmlaq_f32 (vdupq_n_f32 (expC5), f, vdupq_n_f32 (expC6));
@@ -2458,9 +2566,36 @@ private:
         p = vmlaq_f32 (vdupq_n_f32 (1.0f), f, p);
         return vreinterpretq_f32_s32 (vaddq_s32 (vreinterpretq_s32_f32 (p), vshlq_n_s32 (i, 23)));
     }
+
+    static float32x4_t pitchRatios (float32x4_t octaves)
+    {
+        const auto x = vmaxq_f32 (vdupq_n_f32 (-60.0f), vminq_f32 (octaves, vdupq_n_f32 (60.0f)));
+        const auto sign = vandq_u32 (vreinterpretq_u32_f32 (x), vdupq_n_u32 (0x80000000u));
+        const auto half = vreinterpretq_f32_u32 (vorrq_u32 (sign, vreinterpretq_u32_f32 (vdupq_n_f32 (0.5f))));
+        return octaveRatios (x, half);
+    }
 #endif
 
 #if defined(__arm__) && defined(__ARM_NEON)
+    // A decay runs from one towards zero. Its sign is fixed by
+    // depth and the +/-96 st limit bounds it to eight octaves.
+    __attribute__((noinline))
+    static int decayFrequencies (float* freq, int n, float base, float depth)
+    {
+        const auto half = vdupq_n_f32 (std::copysign (0.5f,depth));
+        int i = 0;
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC unroll 2
+#endif
+        for (; i+4 <= n; i+=4)
+        {
+            const auto st = vmulq_n_f32 (vld1q_f32 (freq+i),depth);
+            const auto ratio = octaveRatios (vmulq_n_f32 (st,1.f/12.f),half);
+            vst1q_f32 (freq+i,vmulq_n_f32 (ratio,base));
+        }
+        return i;
+    }
+
     // A pitch or depth edit in flight. The poles run in order, and only a
     // control that moves needs one. Returns the samples done, four at a time.
     __attribute__((noinline))
@@ -2490,6 +2625,41 @@ private:
     }
 #endif
 
+    // A finite quadratic sweep in octaves, added before the pitch conversion.
+    // The existing modulator and the new contour share one exponential.
+    void sweepFrequencies (float* freq, int n, float base, float depth, bool moving)
+    {
+        int i = 0;
+#if defined(__arm__) && defined(__ARM_NEON)
+        if (!moving && n >= 4 && neonMode())
+        {
+            for (; i+4 <= n && sweepLeft >= 4; i+=4)
+            {
+                const auto time = vsubq_f32 (vdupq_n_f32 ((float)sweepLeft),float32x4_t{0,1,2,3});
+                const auto x = vmulq_n_f32 (time,sweepScale);
+                const auto st = vmulq_n_f32 (vld1q_f32 (freq+i),depth);
+                const auto offset = vmlaq_n_f32 (vmulq_n_f32 (st,1.f/12.f),vmulq_f32 (x,x),sweepDepth);
+                vst1q_f32 (freq+i,vmulq_n_f32 (pitchRatios (offset),base));
+                sweepLeft -= 4;
+            }
+        }
+#endif
+        for (; i < n; ++i)
+        {
+            if (moving)
+            {
+                base = smoothPitch (sFreq, params.oscFreqHz) * noteTranspose;
+                depth = smoothPitch (sModAmt, modAmtTarget) * modVelGain;
+            }
+            const float x = sweepLeft ? sweepLeft-- * sweepScale : 0;
+            const float offset = (depth * freq[i]) * (1.f/12.f) + sweepDepth * (x*x);
+            freq[i] = base * fastExp2 (offset);
+        }
+    }
+
+#if defined(__arm__) && defined(__GNUC__)
+    __attribute__((noinline))
+#endif
     void renderFrequencies (float* freq, int oscCount)
     {
         const float freqTarget = params.oscFreqHz;
@@ -2498,6 +2668,7 @@ private:
         float depth = modAmtTarget * modVelGain;
         if (!oscCount) return;
         renderPitchMod (freq, oscCount);
+        if (sweepLeft) return sweepFrequencies (freq, oscCount, baseHz, depth, moving);
 
         int i = 0;
         if (!moving)
@@ -2513,6 +2684,8 @@ private:
                 const auto amount = vdupq_n_f32 (depth);
                 const auto octave = vdupq_n_f32 (1.0f / 12.0f);
                 const auto base = vdupq_n_f32 (baseHz);
+                if (pitchMode() == 0)
+                    i = decayFrequencies (freq,oscCount,baseHz,depth);
                 for (; i + 4 <= oscCount; i += 4)
                 {
                     const auto st = vmulq_f32 (vld1q_f32 (freq + i), amount);
@@ -2871,6 +3044,131 @@ private:
             dst[i] = earlier[i] + (float) (ctlPhase + first + i) * (1.0f / controlBlockSize) * (dst[i] - earlier[i]);
     }
 
+    // The original oscillator still owns the pitch modulator and envelope.
+    // Sample the sine at the centre of its eight subsamples, in turns.
+#if defined(__arm__) && defined(__GNUC__)
+    __attribute__((noinline))
+#endif
+    void secondSource (const float* envelope, float* freq, int n)
+    {
+        const float invRate = (float) (1.0 / sr);
+        const float gain = oscVelGain * 0.303f;
+        direct = secondMix || targetMix;
+        int i = 0;
+#if defined(__arm__) && defined(__ARM_NEON)
+        // Phase is serial in double. Fold the sine and calculate the
+        // sideband limit in groups of four while the controls are steady.
+        if (!secondRamp && n >= 4 && neonMode())
+        {
+            const auto half = vdupq_n_f32 (0.5f), one = vdupq_n_f32 (1.f);
+            for (; i + 4 <= n; i += 4)
+            {
+                const auto hz = vld1q_f32 (freq+i);
+                const auto carrier = vmulq_n_f32 (hz, invRate);
+                const auto inc = vminq_f32 (half, vmulq_n_f32 (carrier,secondRatio));
+                auto sample = [this](float step2) {
+                    const float start = (float)phase2;
+                    phase2 += step2;
+                    if (phase2 >= 1.) phase2 -= 1.;
+                    return start;
+                };
+                const float32x4_t start = {sample(inc[0]),sample(inc[1]),sample(inc[2]),sample(inc[3])};
+                const auto mid = vmlaq_n_f32 (start,inc,0.5625f);
+                const auto phase = vbslq_f32 (vcgeq_f32 (mid,one),vsubq_f32 (mid,one),mid);
+                const auto spare = vsubq_f32 (half,inc);
+                const auto fade = vminq_f32 (one,vmulq_n_f32 (spare,50.f));
+                const auto sine = vmulq_f32 (sineOf (phase),fade);
+                if (secondFM)
+                {
+                    const auto room = vmulq_n_f32 (vsubq_f32 (spare,carrier),5.f);
+                    const auto depth = vmulq_n_f32 (vmaxq_f32 (vdupq_n_f32 (0.f),vminq_f32 (one,room)),secondFM);
+                    vst1q_f32 (freq+i,vmulq_f32 (hz,vmlaq_f32 (one,depth,sine)));
+                }
+                if (direct)
+                {
+                    vst1q_f32 (secondAudio+i,vmulq_n_f32 (vmulq_f32 (sine,vld1q_f32 (envelope+i)),gain));
+                    vst1q_f32 (secondAmount+i,vdupq_n_f32 (secondMix));
+                }
+            }
+        }
+#endif
+        for (; i < n; ++i)
+        {
+            if (secondRamp)
+            {
+                secondRatio += ratioStep;
+                secondMix += mixStep;
+                secondFM += fmStep;
+                if (!--secondRamp)
+                {
+                    secondRatio = targetRatio;
+                    secondMix = targetMix;
+                    secondFM = targetFM;
+                }
+            }
+            const float inc = std::min (0.5f, freq[i]*invRate*secondRatio);
+            const float phase = (float) phase2 + inc * 0.5625f;
+            const float fade = std::min (1.f, (0.5f-inc)*50.f);
+            const float sine = sinUnitPhase (phase >= 1.f ? phase-1.f : phase) * fade;
+            phase2 += inc;
+            if (phase2 >= 1.0) phase2 -= 1.0;
+            if (secondFM)
+            {
+                // Limit deviation to one carrier and taper sidebands as the
+                // first upper sideband approaches the Nyquist frequency.
+                const float room = (0.5f - inc) - freq[i]*invRate;
+                const float depth = std::clamp (room * 5.f, 0.f, 1.f) * secondFM;
+                freq[i] *= 1.f + depth * sine;
+            }
+            if (direct)
+            {
+                secondAudio[i] = sine * envelope[i] * gain;
+                secondAmount[i] = secondMix;
+            }
+        }
+    }
+
+    void mixSecond (float* osc, int n, float gain)
+    {
+        if (direct)
+        {
+            int i = 0;
+#if defined(__arm__) && defined(__ARM_NEON)
+            if (n >= 4 && neonMode())
+                for (; i+4 <= n; i += 4)
+                {
+                    const auto x = vld1q_f32 (osc+i);
+                    const auto y = vmulq_n_f32 (vld1q_f32 (secondAudio+i),gain);
+                    vst1q_f32 (osc+i,vmlaq_f32 (x,vsubq_f32 (y,x),vld1q_f32 (secondAmount+i)));
+                }
+#endif
+            for (; i < n; ++i) osc[i] += (secondAudio[i] * gain - osc[i]) * secondAmount[i];
+        }
+        if (!secondRamp && !secondMix && !secondFM) secondOn = false;
+    }
+
+    // An independent click feeds the existing drive and EQ. Only a click
+    // can extend the note, punch is gain on the two original layers.
+    int attackStage (float* osc, float* noise, int noiseCount, int count, int frames)
+    {
+        const int n = std::min (tickGain ? frames : count, attackLeft);
+        if (n > count) std::fill (osc + count, osc + n, 0.f);
+        for (int i = 0; i < n; ++i)
+        {
+            float x = --attackLeft * attackScale;
+            x *= x;
+            const float gain = 1.f + punchGain * x;
+            osc[i] *= gain;
+            if (i < noiseCount) noise[i] *= gain;
+            if (tickGain)
+            {
+                impulse += brightness * (nextNoise (clickSeed) - impulse);
+                osc[i] += impulse * x * tickGain;
+            }
+        }
+        return std::max (count,n);
+    }
+
     int renderBlock (float* outL, float* outR, int numSamples)
 #if defined(__arm__) && defined(__GNUC__)
         __restrict__
@@ -2887,6 +3185,7 @@ private:
         const int oscCount = renderExp<false> (oscEnv, oscillator, numSamples, 1.0f);
         float* const freq = scratch;
         renderFrequencies (freq, oscCount);
+        if (secondOn) secondSource (oscillator, freq, oscCount);
         const float oscTarget = oscGain, noiseTarget = noiseScale;
         const bool glideOsc = sourceGlides && held.oscMix != oscMixGain;
         if (glideOsc) oscGain = blend.norm; // the mix is applied below
@@ -2906,6 +3205,7 @@ private:
             renderWaveGlide (oscillator, freq, oscCount, glideOsc ? 1.0f : oscMixGain);
         else
             renderWave (oscillator, freq, oscCount);
+        if (secondOn) mixSecond (oscillator, oscCount, glideOsc ? 1.f : oscMixGain);
         if (glideOsc)
         {
             glide (oscillator, oscCount, held.oscMix, oscMixGain);
@@ -2923,7 +3223,7 @@ private:
             glide (noiseGain, noiseCount, held.noiseMix, noiseMixGain);
             noiseScale = noiseTarget;
         }
-        const int count = std::max (oscCount, noiseCount);
+        int count = std::max (oscCount, noiseCount);
         if (noiseCount > oscCount)
         {
             if (pitchMode() == 2 && filterModNoise)
@@ -2931,6 +3231,11 @@ private:
             std::fill (oscillator + oscCount, oscillator + noiseCount, 0.0f);
         }
         active = oscEnv.decayLeft > 0 || ! noiseEnv.done;
+        if (attackLeft)
+        {
+            count = attackStage (oscillator, noiseGain, noiseCount, count, numSamples);
+            if (tickGain && attackLeft) active = true;
+        }
 
         const bool stereo = params.noiseStereo || stereoWidth != 0;
         const bool changingWidth = stereoWidth != (params.noiseStereo ? stereoRamp : 0);
@@ -3056,7 +3361,7 @@ private:
     ExpEnv noiseExpEnv;
     NoiseEnvState noiseEnv;
     ClapState clap;
-    float burstDecayCoef = 1.0f;
+    float burstDecayCoef = 1.0f, automaticFall = 1.0f;
 
     uint32_t noiseStateL = 22222u;
     uint32_t noiseStateR = 0x6d2b79f5u;
@@ -3092,4 +3397,16 @@ private:
     float sWave = 0.0f, sFiltMode = 0.0f;
     float sCutoff = 20000.0f, sQ = 0.70710683f, sMix = 0.5f, sDist = 0.0f;
     float sEqFreq = 632.46f, sEqGain = 0.0f, sLevel = 0.0f, sPan = 0.0f;
+
+    bool secondOn = false, direct = false;
+    float secondFM = 0, targetFM = 0, fmStep = 0;
+    int secondRamp = 0;
+    double phase2 = 0;
+    float secondRatio = 1, secondMix = 0, targetRatio = 1, targetMix = 0;
+    float ratioStep = 0, mixStep = 0;
+    float secondAudio[renderCapacity], secondAmount[renderCapacity];
+    int sweepLeft = 0, attackLeft = 0;
+    float sweepScale = 0, sweepDepth = 0;
+    float attackScale = 0, brightness = 0, impulse = 0, tickGain = 0, punchGain = 0;
+    uint32_t phaseSeed = 0x51ed270bu, clickSeed = 0xc12c3021u;
 };

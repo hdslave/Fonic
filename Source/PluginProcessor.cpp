@@ -270,6 +270,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout FonicAudioProcessor::createP
     layout.add (std::make_unique<APF> ("velNoise",    "Vel > Noise",    lin (0.0f, 2.0f), 0.0f));
     layout.add (std::make_unique<APF> ("velMod",      "Vel > Mod",      lin (0.0f, 2.0f), 0.0f));
 
+    for (unsigned i = fonic::VelBody; i < fonic::ParameterCount; ++i)
+    {
+        const auto& c = fonic::advanced[i - fonic::VelBody];
+        if (fonic::toggle (i))
+            layout.add (std::make_unique<juce::AudioParameterBool> (c.key, c.name, false));
+        else if (i == fonic::PressureTarget)
+            layout.add (std::make_unique<juce::AudioParameterChoice> (c.key, c.name,
+                juce::StringArray { "Off", "Cutoff", "Pitch Mod", "Mix", "Morph" }, 0));
+        else
+            layout.add (std::make_unique<APF> (c.key, c.name, juce::NormalisableRange<float>
+                (c.low, c.high, fonic::steppedControl (i) ? 1.f : 0.f), c.initial,
+                juce::AudioParameterFloatAttributes().withLabel (c.unit)));
+    }
     return layout;
 }
 
@@ -279,6 +292,11 @@ FonicAudioProcessor::FonicAudioProcessor()
                        .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
        apvts (*this, nullptr, "PARAMETERS", createParameterLayout (pitchSnap, timeSnap))
 {
+    for (int i = 0; i < dialCount; ++i)
+    {
+        auto* p = dynamic_cast<juce::AudioProcessorParameterWithID*> (getParameters()[i]);
+        dials[i] = apvts.getRawParameterValue (p->paramID);
+    }
     // bootstrap logging before anything else can fail silently
     if (loggerRefCount++ == 0)
     {
@@ -345,7 +363,7 @@ bool FonicAudioProcessor::isMidiEffect() const
 
 double FonicAudioProcessor::getTailLengthSeconds() const
 {
-    return (double) const_cast<DrumVoice&> (voice).getTailSeconds();
+    return tailSeconds.load (std::memory_order_relaxed);
 }
 
 int FonicAudioProcessor::getNumPrograms()
@@ -376,6 +394,11 @@ void FonicAudioProcessor::changeProgramName (int index, const juce::String& newN
 void FonicAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     voice.prepare (sampleRate);
+    playing.prepare (sampleRate);
+    pressures.fill (0);
+    bends.fill (0);
+    extended = false;
+    playingChannel = 0;
     voiceBuffer.setSize (2, juce::jmax (64, samplesPerBlock));
     juce::Logger::writeToLog ("prepareToPlay: sr=" + juce::String (sampleRate)
                               + " block=" + juce::String (samplesPerBlock));
@@ -384,6 +407,7 @@ void FonicAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 void FonicAudioProcessor::releaseResources()
 {
     voice.reset();
+    playing.reset();
 }
 
 #ifndef JucePlugin_PreferredChannelConfigurations
@@ -431,44 +455,78 @@ void FonicAudioProcessor::resnapParameters()
     }
 }
 
-void FonicAudioProcessor::pushParamsToVoice()
+void FonicAudioProcessor::setEndpoint (const PatchValues* values)
 {
-    DrumVoice::Params p;
-    auto get = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
-    // The parameters were snapped at the tempo they were set at. A hit follows the tempo it is played at.
-    auto time = [&] (const char* id, TimeSnapSettings::Slot slot)
+    generation.fetch_add (1);
+    if (values)
+        for (int i = 0; i < dialCount; ++i) endpoint[i].store ((*values)[i], std::memory_order_relaxed);
+    stored = values != nullptr;
+    generation.fetch_add (1);
+}
+
+void FonicAudioProcessor::captureB()
+{
+    PatchValues values;
+    for (int i = 0; i < dialCount; ++i) values[i] = dials[i]->load();
+    setEndpoint (&values);
+    updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
+}
+
+void FonicAudioProcessor::clearB()
+{
+    setEndpoint (nullptr);
+    updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
+}
+
+void FonicAudioProcessor::pushParamsToVoice (bool strike)
+{
+    using namespace fonic;
+    const auto revision = generation.load();
+    if (revision & 1) return;
+    PatchValues a,b;
+    const bool morph = stored.load();
+    for (int i = 0; i < dialCount; ++i)
     {
-        return timeSnap.enabled[slot].load() ? snapTimeMs (get (id), noteBpm) : get (id);
+        a[i] = dials[i]->load (std::memory_order_relaxed);
+        if (morph) b[i] = endpoint[i].load (std::memory_order_relaxed);
+    }
+    std::atomic_thread_fence (std::memory_order_acquire);
+    if (revision != generation.load()) return;
+    auto unpack = [] (const PatchValues& v) {
+        DrumVoice::Params p;
+        p.oscWave = v[0]; p.oscFreqHz = v[1]; p.pitchModShape = (int)v[2];
+        p.pitchModAmt = v[3]; p.pitchModRate = v[4]; p.oscAttackMs = v[5]; p.oscDecayMs = v[6];
+        p.noiseFiltMode = v[7]; p.noiseFiltFreq = v[8]; p.noiseQ = v[9]; p.noiseEnvShape = (int)v[10];
+        p.noiseAttackMs = v[11]; p.noiseDecayMs = v[12]; p.noiseStereo = v[13] >= 0.5f;
+        p.mix = v[14]; p.eqFreq = v[15]; p.eqGainDb = v[16]; p.distort = v[17];
+        p.levelDb = v[18]; p.pan = v[19]; p.velOsc = v[20]; p.velNoise = v[21]; p.velMod = v[22];
+        return p;
     };
-
-    p.oscWave       = get ("oscWave");
-    p.oscFreqHz     = get ("oscFreq");
-    p.pitchModShape = (int) get ("pitchModShape");
-    p.pitchModAmt   = get ("pitchModAmt");
-    p.pitchModRate  = get ("pitchModRate");
-    p.oscAttackMs   = time ("oscAttack", TimeSnapSettings::oscAttack);
-    p.oscDecayMs    = time ("oscDecay", TimeSnapSettings::oscDecay);
-
-    p.noiseFiltMode = get ("noiseFiltMode");
-    p.noiseFiltFreq = get ("noiseFiltFreq");
-    p.noiseQ        = get ("noiseQ");
-    p.noiseEnvShape = (int) get ("noiseEnvShape");
-    p.noiseAttackMs = time ("noiseAttack", TimeSnapSettings::noiseAttack);
-    p.noiseDecayMs  = time ("noiseDecay", TimeSnapSettings::noiseDecay);
-    p.noiseStereo   = get ("noiseStereo") >= 0.5f;
-
-    p.mix           = get ("mix");
-    p.eqFreq        = get ("eqFreq");
-    p.eqGainDb      = get ("eqGain");
-    p.distort       = get ("distort");
-    p.levelDb       = get ("level");
-    p.pan           = get ("pan");
-
-    p.velOsc        = get ("velOsc");
-    p.velNoise      = get ("velNoise");
-    p.velMod        = get ("velMod");
-
-    voice.setParams (p);
+    auto& p = playing.patch;
+    auto& x = playing.controls;
+    p = unpack (a);
+    std::copy (a.begin()+23, a.end(), x.data.begin());
+    extended = morph;
+    for (unsigned i = 0; i < x.data.size(); ++i)
+        extended |= x.data[i] != advanced[i].initial;
+    if (morph)
+    {
+        Settings y;
+        std::copy (b.begin()+23, b.end(), y.data.begin());
+        pair.prepare (p, unpack (b), x, y, {});
+        pair.apply (p, x, playing.velocity, playing.pressure, strike);
+        p.oscFreqHz = snapFrequencyForSettings (pitchSnap, p.oscFreqHz, false);
+        p.noiseFiltFreq = snapFrequencyForSettings (pitchSnap, p.noiseFiltFreq, true);
+    }
+    auto sync = [&] (float& ms, int slot) {
+        if (timeSnap.enabled[slot].load()) ms = snapTimeMs (ms, noteBpm);
+    };
+    sync (p.oscAttackMs,0); sync (p.oscDecayMs,1);
+    sync (p.noiseAttackMs,2); sync (p.noiseDecayMs,3);
+    if (extended) playing.update (voice);
+    else { voice.setParams (p); voice.updateSecond (x); }
+    if (!strike && !voice.isActive())
+        tailSeconds.store (voice.getTailSeconds (&x), std::memory_order_relaxed);
 }
 
 void FonicAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
@@ -495,7 +553,10 @@ void FonicAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         while (done < end)
         {
             const int n = juce::jmin (end - done, blockSize);
-            voice.process (voiceBuffer.getWritePointer (0), voiceBuffer.getWritePointer (1), n);
+            auto* l = voiceBuffer.getWritePointer (0);
+            auto* r = voiceBuffer.getWritePointer (1);
+            if (playing.moving()) playing.process (voice, l, r, n);
+            else voice.process (l, r, n);
             if (buffer.getNumChannels() == 1) // a mono output carries both sides, so a panned hit is still heard
                 for (int side : { 0, 1 })
                     buffer.addFrom (0, done, voiceBuffer, side, 0, n, 0.5f);
@@ -512,17 +573,42 @@ void FonicAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         const auto msg = metadata.getMessage();
         renderTo (juce::jmin (numSamples - 1, metadata.samplePosition));
 
+        const int ch = msg.getChannel();
         if (msg.isNoteOn())
         {
-            if (const double bpm = timeSnap.bpm.load(); bpm != noteBpm)
+            noteBpm = timeSnap.bpm.load();
+            playing.bend = bends[ch];
+            playing.pressure = pressures[ch];
+            playing.velocity = msg.getFloatVelocity();
+            pushParamsToVoice (true);
+            playingChannel = ch;
+            bool struck = true;
+            if (extended) struck = playing.note (voice, msg.getNoteNumber(), playing.velocity, true);
+            else
             {
-                noteBpm = bpm;
-                pushParamsToVoice();
+                playing.reset();
+                playing.adopt (msg.getNoteNumber(), msg.getFloatVelocity());
+                voice.noteOn (msg.getNoteNumber(), msg.getFloatVelocity());
             }
-            voice.noteOn (msg.getNoteNumber(), msg.getFloatVelocity());
+            // The envelope duration is latched at the strike, even during a morph.
+            if (struck)
+                tailSeconds.store (voice.getTailSeconds (&playing.controls), std::memory_order_relaxed);
         }
-        else if (msg.isNoteOff())
-            voice.noteOff();
+        else if (msg.isNoteOff() && ch == playingChannel && playing.key == msg.getNoteNumber())
+            playing.off();
+        else if (msg.isAllSoundOff() || msg.isAllNotesOff())
+        {
+            if (ch == playingChannel) { voice.reset(); playing.reset(); }
+        }
+        else if (msg.isPitchWheel() || msg.isChannelPressure() || msg.isAftertouch())
+        {
+            if (msg.isPitchWheel()) bends[ch] = (msg.getPitchWheelValue()-8192) / 4096.f;
+            if (msg.isChannelPressure()) pressures[ch] = msg.getChannelPressureValue()/127.f;
+            if (ch != playingChannel || (msg.isAftertouch() && playing.key != msg.getNoteNumber())) continue;
+            if (msg.isPitchWheel()) playing.bend = bends[ch];
+            else playing.pressure = msg.isAftertouch() ? msg.getAfterTouchValue()/127.f : pressures[ch];
+            if (extended) pushParamsToVoice();
+        }
     }
 
     renderTo (numSamples);
@@ -585,6 +671,13 @@ void FonicAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     saveSnap (state);
+    if (stored.load())
+    {
+        juce::ValueTree b ("FonicB");
+        for (int i = 0; i < dialCount; ++i)
+            b.setProperty ("dial" + juce::String (i),endpoint[i].load(),nullptr);
+        state.addChild (b, -1, nullptr);
+    }
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -602,7 +695,30 @@ void FonicAudioProcessor::setStateInformation (const void* data, int sizeInBytes
         {
             // Setting a parameter snaps it. The saved values are right as they are, also when the tempo was
             // changed after they were set: restore them with every snap off.
-            const auto state = juce::ValueTree::fromXml (*xml);
+            auto state = juce::ValueTree::fromXml (*xml);
+            const auto b = state.getChildWithName ("FonicB");
+            PatchValues values{};
+            if (b.isValid())
+            {
+                for (int i = 0; i < dialCount; ++i)
+                {
+                    const auto name = "dial" + juce::String (i);
+                    const auto range = dynamic_cast<juce::RangedAudioParameter*> (getParameters()[i])->getNormalisableRange();
+                    if (!b.hasProperty (name)) return;
+                    values[i] = (float)b[name];
+                    if (!std::isfinite (values[i]) || values[i] < range.start || values[i] > range.end) return;
+                }
+                state.removeChild (b, nullptr);
+            }
+            for (const auto& c : fonic::advanced)
+                if (!state.getChildWithProperty ("id", c.key).isValid())
+                {
+                    juce::ValueTree missing ("PARAM");
+                    missing.setProperty ("id", c.key, nullptr);
+                    missing.setProperty ("value", c.initial, nullptr);
+                    state.addChild (missing, -1, nullptr);
+                }
+            setEndpoint (b.isValid() ? &values : nullptr);
             restoreSnap (juce::ValueTree());
             apvts.replaceState (state);
             restoreSnap (state);

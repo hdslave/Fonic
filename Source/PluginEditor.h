@@ -243,6 +243,11 @@ private:
     };
 
     juce::OwnedArray<Control> controls;
+    juce::LookAndFeel_V4 advancedStyle;
+    juce::Component advancedPanel;
+    juce::OwnedArray<Control> advancedControls;
+    juce::OwnedArray<juce::Label> advancedLabels;
+    juce::TextButton advancedButton {"Advanced"}, captureButton {"Copy A to B"}, clearButton {"Clear B"};
     juce::OwnedArray<ShapeSelector> shapeSelectors;
     juce::ComboBox keySelector, modeSelector;
     std::unique_ptr<PitchSnapControl> oscSnapControl, noiseSnapControl;

@@ -2,6 +2,8 @@
 
 #include <JuceHeader.h>
 #include "DrumVoice.h"
+#include "Performance.h"
+#include "Morph.h"
 
 //==============================================================================
 struct PitchSnapSettings
@@ -72,16 +74,33 @@ public:
     juce::AudioProcessorValueTreeState apvts;
 
     void resnapParameters();
+    void captureB();
+    void clearB();
+    bool hasB() const { return stored.load(); }
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout (PitchSnapSettings&, TimeSnapSettings&);
 
 private:
     //==============================================================================
     DrumVoice voice;
+    std::atomic<float> tailSeconds{voice.getTailSeconds()};
     juce::AudioBuffer<float> voiceBuffer; // the voice's left and right
     double noteBpm = 120.0;               // the tempo of the last hit
 
-    void pushParamsToVoice();
+    // JUCE stores real parameter units, with the snap switches outside APVTS.
+    static constexpr int dialCount = 23 + (fonic::ParameterCount - fonic::VelBody);
+    using PatchValues = std::array<float,dialCount>;
+    std::array<std::atomic<float>*,dialCount> dials{};
+    std::array<std::atomic<float>,dialCount> endpoint{};
+    std::atomic<bool> stored{false};
+    std::atomic<unsigned> generation{0};
+    fonic::Performance playing;
+    fonic::MorphPlan pair;
+    std::array<float,17> bends{}, pressures{};
+    int playingChannel = 0;
+    bool extended = false;
+    void pushParamsToVoice (bool strike = false);
+    void setEndpoint (const PatchValues*);
     void saveSnap (juce::ValueTree&) const;
     void restoreSnap (const juce::ValueTree&);
 

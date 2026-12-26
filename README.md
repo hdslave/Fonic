@@ -7,6 +7,8 @@ Fonic is a Microtonic-style monophonic drum synthesizer. It is a fork of Nicolas
 
 Both are independent implementations and are not affiliated with Sonic Charge.
 
+Push the selector on the SP-16 or choose **Presets → Advanced** for the [extra controls](clap/README.md#advanced-controls). On desktop, click **Advanced**. Both editions share velocity and filter envelopes, gated playback, expression, morphing, attack shaping, a second oscillator and FM. Save a copy before using advanced settings in projects that also need to open in older versions.
+
 ## Build the SP-16 CLAP plug-in
 
 See [clap/README.md](clap/README.md). In short, desktop smoke test on Windows:

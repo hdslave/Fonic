@@ -71,12 +71,25 @@ void PluginBase::syncParams()
     // Take the revision before the scan. An edit racing the scan will
     // publish a later revision and get another pass in the next callback.
     const uint32_t revision = mainRevision_.load(std::memory_order_acquire);
-    if (revision == audioRevision_)
+    if (revision == audioRevision_ || (revision & 1u))
         return;
+    // A single dial edit is by far the most frequent publication. A batch
+    // or any skipped revision still takes the full, coherent snapshot.
+    const auto row = revision == audioRevision_+2 ? lastRow_.load(std::memory_order_relaxed) : kMaxParams;
+    const auto first = row < def_.paramCount ? row : 0;
+    const auto end = row < def_.paramCount ? row+1 : def_.paramCount;
+    double copy[kMaxParams];
+    for (uint32_t i = first; i < end; ++i)
+        copy[i] = values_[i].load(std::memory_order_relaxed);
+    receiveExtras();
+    std::atomic_thread_fence(std::memory_order_acquire);
+    if (revision != mainRevision_.load(std::memory_order_relaxed))
+        return; // the next callback takes the complete update
     audioRevision_ = revision;
-    for (uint32_t i = 0; i < def_.paramCount; ++i)
+    commitExtras();
+    for (uint32_t i = first; i < end; ++i)
     {
-        const double v = values_[i].load(std::memory_order_relaxed);
+        const double v = copy[i];
         if (v != applied_[i])
         {
             applied_[i] = v;
@@ -87,8 +100,10 @@ void PluginBase::syncParams()
 
 bool PluginBase::paramEvent(const clap_event_header_t* e)
 {
-    if (e->space_id != CLAP_CORE_EVENT_SPACE_ID)
+    if (!e || e->size < sizeof *e || e->space_id != CLAP_CORE_EVENT_SPACE_ID)
         return false;
+    if ((e->type == CLAP_EVENT_PARAM_GESTURE_BEGIN && e->size < sizeof(clap_event_param_gesture_t)) ||
+        (e->type == CLAP_EVENT_PARAM_VALUE && e->size < sizeof(clap_event_param_value_t))) return true;
     if (e->type == CLAP_EVENT_PARAM_GESTURE_BEGIN)
     {
         // A host wraps an encoder turn in a gesture (SPEC 6.4): the screen follows the page that encoder is on.
@@ -110,12 +125,58 @@ bool PluginBase::paramEvent(const clap_event_header_t* e)
     return true;
 }
 
+void PluginBase::markDirty() const
+{
+    if (!host_->get_extension) return;
+    auto* state = static_cast<const clap_host_state_t*>(host_->get_extension(host_, CLAP_EXT_STATE));
+    if (state && state->mark_dirty) state->mark_dirty(host_);
+}
+
+void PluginBase::publishOnly(bool persist)
+{
+    mainRevision_.fetch_add(1, std::memory_order_acq_rel);
+    publishExtras();
+    mainRevision_.fetch_add(1, std::memory_order_release);
+    if (persist) markDirty();
+    if (active_ && host_->request_process) host_->request_process(host_);
+    screenChanged();
+}
+
+void PluginBase::publishExtras()
+{
+    lastRow_.store(kMaxParams,std::memory_order_relaxed);
+    snapshots_[writer_] = extras_;
+    writer_ = middle_.exchange(writer_ | 4u, std::memory_order_acq_rel) & 3u;
+}
+
+void PluginBase::receiveExtras()
+{
+    if (middle_.load(std::memory_order_acquire) & 4u)
+    {
+        reader_ = middle_.exchange(reader_, std::memory_order_acq_rel) & 3u;
+        pendingExtras_ = true;
+    }
+}
+
+void PluginBase::commitExtras()
+{
+    if (pendingExtras_)
+    {
+        pendingExtras_ = false;
+        committed_ = snapshots_[reader_];
+        onExtrasChanged();
+    }
+}
+
 void PluginBase::setAllFromMain(const double* values)
 {
     onReplaceAll();
+    mainRevision_.fetch_add(1, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
     patch_.fetch_add(1, std::memory_order_release); // pre-load queued reports are stale; only ends already sent pass
     for (uint32_t i = 0; i < def_.paramCount; ++i)
         values_[i].store(clamp(i, values[i]), std::memory_order_relaxed);
+    publishExtras();
     mainRevision_.fetch_add(1, std::memory_order_release);
     // A sleeping plug-in hears new values only at its next wake; ask to process so the load sounds at once.
     if (active_ && host_->request_process)
@@ -126,6 +187,9 @@ void PluginBase::setAllFromMain(const double* values)
 void PluginBase::editFromScreen(uint32_t index, double v, Gesture gesture)
 {
     v = clamp(index, v);
+    mainRevision_.fetch_add(1, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
+    lastRow_.store(index,std::memory_order_relaxed);
     values_[index].store(v, std::memory_order_relaxed); // heard from the next block on, shown at once
     mainRevision_.fetch_add(1, std::memory_order_release);
     uint32_t w = queueWrite_.load(std::memory_order_relaxed);
@@ -172,20 +236,20 @@ void PluginBase::askForFlush()
         hostParams_->request_flush(host_); // the host then calls process or flush, which sends the queue
 }
 
-uint64_t PluginBase::hostRows(const clap_input_events_t* in) const
+Rows PluginBase::hostRows(const clap_input_events_t* in) const
 {
-    uint64_t rows = 0;
+    Rows rows;
     if (!in)
         return 0;
     const uint32_t count = in->size(in);
     for (uint32_t i = 0; i < count; ++i)
     {
         const auto* e = in->get(in, i);
-        if (e->space_id != CLAP_CORE_EVENT_SPACE_ID || e->type != CLAP_EVENT_PARAM_VALUE)
+        if (!e || e->size < sizeof(clap_event_param_value_t) || e->space_id != CLAP_CORE_EVENT_SPACE_ID || e->type != CLAP_EVENT_PARAM_VALUE)
             continue;
         const int row = indexOf(reinterpret_cast<const clap_event_param_value_t*>(e)->param_id);
         if (row >= 0)
-            rows |= 1ull << row;
+            rows[row] = true;
     }
     return rows;
 }
@@ -201,7 +265,7 @@ bool PluginBase::sendScreenEdits(const clap_output_events_t* out, const clap_inp
 // snapshot so concurrent edits wait for the next callback as before.
 bool PluginBase::sendQueuedEdits(const clap_output_events_t* out, const clap_input_events_t* in, uint32_t r, uint32_t w)
 {
-    const uint64_t dropRows = hostRows(in); // only scan for conflicts when a report is pending
+    const Rows dropRows = hostRows(in); // only scan for conflicts when a report is pending
     for (; r != w; ++r)
     {
         const ScreenEdit& edit = queue_[r % kQueueSize];
@@ -211,7 +275,7 @@ bool PluginBase::sendQueuedEdits(const clap_output_events_t* out, const clap_inp
             continue;
         // A row the host sets in this block/flush wins: drop the older screen VALUE for it
         // (BEGIN/END boundaries still pass, so gestures stay paired around nothing).
-        if (edit.type == CLAP_EVENT_PARAM_VALUE && (dropRows & (1ull << edit.index)) != 0)
+        if (edit.type == CLAP_EVENT_PARAM_VALUE && dropRows[edit.index])
             continue;
         const clap_id id = def_.params[edit.index].id;
         if (edit.type == CLAP_EVENT_PARAM_VALUE)
@@ -238,10 +302,10 @@ bool PluginBase::sendQueuedEdits(const clap_output_events_t* out, const clap_inp
         }
     }
     // The host refused the rest until its next call. Its own values of this call are still newer than those.
-    for (uint32_t i = dropRows ? r : w; i != w; ++i)
+    for (uint32_t i = dropRows.any() ? r : w; i != w; ++i)
     {
         ScreenEdit& edit = queue_[i % kQueueSize];
-        if (edit.type == CLAP_EVENT_PARAM_VALUE && (dropRows & (1ull << edit.index)) != 0)
+        if (edit.type == CLAP_EVENT_PARAM_VALUE && dropRows[edit.index])
             edit.patch = ~patch_.load(std::memory_order_relaxed); // as stale as one from before a preset load
     }
     queueRead_.store(r, std::memory_order_release);
@@ -298,16 +362,24 @@ constexpr clap_id kNoteRecord = 0x45544f4e; // "NOTE"
 
 bool PluginBase::saveState(const clap_ostream_t* stream) const
 {
-    if (!stream)
+    if (!stream || !stream->write)
         return false;
-    uint8_t bytes[3 + (kMaxParams + 1) * 12];
+    uint8_t bytes[3 + kMaxRecords * 12];
     uint8_t* p = bytes;
     const uint64_t note = stateNote();
-    put(p, def_.stateVersion, 1);
-    put(p, def_.paramCount + (note ? 1 : 0), 2);
+    double copy[kMaxParams];
+    bool extended = extras_.hasB || extras_.locks.any() || extras_.seed;
     for (uint32_t i = 0; i < def_.paramCount; ++i)
     {
-        const double v = value(i);
+        copy[i] = value(i);
+        if (i >= kLegacyCount && copy[i] != def_.params[i].def) extended = true;
+    }
+    const auto count = extended ? def_.paramCount : kLegacyCount;
+    put(p, extended ? 2 : 1, 1);
+    put(p, count + (note ? 1 : 0) + (extended ? 3 : 0) + (extras_.hasB ? count : 0), 2);
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        const double v = copy[i];
         uint64_t bits;
         std::memcpy(&bits, &v, sizeof bits);
         put(p, def_.params[i].id, 4);
@@ -318,12 +390,33 @@ bool PluginBase::saveState(const clap_ostream_t* stream) const
         put(p, kNoteRecord, 4);
         put(p, note, 8);
     }
+    if (extended)
+    {
+        put(p, 0x100, 4);
+        put(p, extras_.seed | (uint64_t(extras_.hasB) << 32), 8);
+        for (unsigned word = 0; word < 2; ++word)
+        {
+            uint64_t mask = 0;
+            for (unsigned bit = 0; bit < 64 && word*64+bit < count; ++bit)
+                if (extras_.locks[word*64+bit]) mask |= uint64_t(1) << bit;
+            put(p, 0x101 + word, 4);
+            put(p, mask, 8);
+        }
+        if (extras_.hasB)
+            for (unsigned i = 0; i < count; ++i)
+            {
+                uint64_t bits;
+                std::memcpy(&bits, &extras_.b[i], 8);
+                put(p, 0x200 + i, 4);
+                put(p, bits, 8);
+            }
+    }
     // A stream may take fewer bytes than offered (CLAP stream.h): write until everything is taken.
     const uint8_t* at = bytes;
     while (at < p)
     {
         const int64_t n = stream->write(stream, at, static_cast<uint64_t>(p - at));
-        if (n <= 0)
+        if (n <= 0 || (uint64_t)n > (uint64_t)(p-at))
             return false;
         at += n;
     }
@@ -332,7 +425,7 @@ bool PluginBase::saveState(const clap_ostream_t* stream) const
 
 bool PluginBase::loadState(const clap_istream_t* stream)
 {
-    if (!stream)
+    if (!stream || !stream->read)
         return false;
     uint8_t bytes[3 + kMaxRecords * 12];
     uint64_t size = 0;
@@ -341,7 +434,7 @@ bool PluginBase::loadState(const clap_istream_t* stream)
         if (size == sizeof bytes)
             return false; // larger than any state this plug-in writes
         const int64_t n = stream->read(stream, bytes + size, sizeof bytes - size);
-        if (n < 0)
+        if (n < 0 || (uint64_t)n > sizeof bytes - size)
             return false;
         if (n == 0)
             break;
@@ -355,6 +448,9 @@ bool PluginBase::loadState(const clap_istream_t* stream)
     if (version == 0 || version > def_.stateVersion || size != 3 + count * 12ull)
         return false; // written by a newer version of the plug-in, or damaged: refuse it rather than guess
     double values[kMaxParams];
+    Extras next;
+    Rows aSeen, bSeen;
+    unsigned metadata = 0;
     uint64_t note = 0;
     for (uint32_t i = 0; i < def_.paramCount; ++i)
         values[i] = def_.params[i].def;
@@ -365,11 +461,49 @@ bool PluginBase::loadState(const clap_istream_t* stream)
         double v;
         std::memcpy(&v, &bits, sizeof v);
         const int i = indexOf(id);
-        if (i >= 0 && std::isfinite(v))
-            values[i] = v;
-        else if (i < 0 && id == kNoteRecord)
+        if (id == kNoteRecord)
+        {
+            if (note || !bits) return false;
             note = bits;
+        }
+        else if (version == 2 && id >= 0x100 && id <= 0x102)
+        {
+            const unsigned flag = 1u << (id - 0x100);
+            if (metadata & flag) return false;
+            metadata |= flag;
+            if (id == 0x100)
+            {
+                if (bits >> 33) return false;
+                next.seed = (uint32_t) bits;
+                next.hasB = (bits >> 32) != 0;
+            }
+            else
+                for (unsigned b = 0; b < 64; ++b)
+                    if ((bits >> b) & 1)
+                    {
+                        const unsigned row = (id - 0x101)*64 + b;
+                        if (row >= def_.paramCount) return false;
+                        next.locks[row] = true;
+                    }
+        }
+        else if (version == 2 && id >= 0x200 && id < 0x200 + def_.paramCount)
+        {
+            const auto j = id - 0x200;
+            if (bSeen[j] || !std::isfinite(v) || v != clamp(j,v)) return false;
+            next.b[j] = v;
+            bSeen[j] = true;
+        }
+        else if (i >= 0 && (version == 2 || id < kLegacyCount))
+        {
+            if (aSeen[i] || !std::isfinite(v) || (version == 2 && v != clamp(i,v))) return false;
+            values[i] = v;
+            aSeen[i] = true;
+        }
+        else if (version == 2) return false;
     }
+    if (version == 2 && (metadata != 7 || aSeen.count() != def_.paramCount ||
+                         bSeen.count() != (next.hasB ? def_.paramCount : 0))) return false;
+    extras_ = next;
     if (version < def_.stateVersion)
         upgradeState(version, values);
     setAllFromMain(values); // all or nothing: nothing was applied before this point
@@ -409,9 +543,12 @@ struct Glue
     static bool activate(const clap_plugin_t* p, double rate, uint32_t minFrames, uint32_t maxFrames)
     {
         auto& s = self(p);
+        if (!(rate >= 1000 && rate <= 768000)) return false;
         s.sampleRate_ = rate;
         for (uint32_t i = 0; i < s.def_.paramCount; ++i)
             s.applied_[i] = s.value(i);
+        s.receiveExtras();
+        s.commitExtras();
         s.active_ = s.onActivate(rate);
         return s.active_;
     }

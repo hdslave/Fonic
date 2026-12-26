@@ -85,7 +85,12 @@ int main(int argc, char** argv)
             }
         return std::fclose(fp) == 0 && ok;
     };
-    const bool ok = write(out, px) && write("popup.bmp", px2) && write("browser.bmp", browser)
+    tap(30, 200);
+    scr->selector_push(p);
+    std::vector<uint32_t> advanced(px.size());
+    surf.pixels = advanced.data();
+    scr->render(p, &surf, true, dirty, 16);
+    const bool ok = write("advanced.bmp", advanced) && write(out, px) && write("popup.bmp", px2) && write("browser.bmp", browser)
                     && write("hit.bmp", hit) && write("degrees.bmp", degrees);
     scr->on_close(p);
     p->deactivate(p); p->destroy(p);

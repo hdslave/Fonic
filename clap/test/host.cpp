@@ -3,6 +3,8 @@
 // reports, the snap menu, and which encoders the lit tab stands for.
 #include <clap/clap.h>
 #include <sixteen/screen.h>
+#include <sixteen/screen-v1.h>
+#include "Morph.h"
 
 #include <algorithm>
 #include <cmath>
@@ -21,7 +23,7 @@ int failures = 0;
 #define CHECK(cond, ...) do { if (! (cond)) { ++failures; std::printf("FAIL %s:%d  %s  ", __FILE__, __LINE__, #cond); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
 
 enum : clap_id { kOscFreq = 1, kModShape = 2, kModAmount = 3, kModRate = 4, kEqFreq = 15, kLevel = 18, kKey = 23, kScale = 24, kOscSnap = 25, kOscDegrees = 26, kDecaySync = 30 };
-constexpr clap_id kCount = 33;
+constexpr clap_id kCount = 66;
 
 struct Fonic
 {
@@ -205,7 +207,7 @@ void valueText()
                       "%s: %s reads back as %s", info.name, shown.c_str(), f.text(id, back).c_str());
             }
             // A host may ask about any number.
-            for (const double v : {-200.0, -1e300, 200.0, 1e300})
+            for (const double v : {info.min_value - 200, -1e300, info.max_value + 200, 1e300})
                 CHECK(f.text(id, v) == f.text(id, v < 0 ? info.min_value : info.max_value), "%s at %g: %s", info.name, v, f.text(id, v).c_str());
             CHECK(f.text(id, NAN) == "refused", "%s without a number: %s", info.name, f.text(id, NAN).c_str());
         }
@@ -465,7 +467,7 @@ void litPage()
         dark[s] = panel(s);
         CHECK(lit[s] != dark[s], "section %d lights up", s);
     }
-    for (uint32_t page = 0; page < f.encoders->count(f.p); ++page)
+    for (uint32_t page = 0; page < 6; ++page)
     {
         clap_remote_controls_page_t slots{};
         f.encoders->get(f.p, page, &slots);
@@ -496,6 +498,144 @@ void litPage()
     CHECK(f.page == 1, "a tap goes to page %u", f.page);
 }
 
+void legacyScreen()
+{
+    Fonic f;
+    const sixteen_plugin_screen_v1_t* ui = nullptr;
+    f.get(ui, SIXTEEN_EXT_SCREEN_V1);
+    CHECK(ui && ui->selector_push, "v1 advanced entry");
+    if (!ui || !ui->selector_push) return;
+    f.screen->on_close(f.p);
+    ui->on_open(f.p);
+    sixteen_screen_surface_v1_t canvas{f.pixels.data(),780,285,780,0};
+    CHECK(ui->render(f.p,&canvas,true),"v1 initial render");
+    const auto baseline = f.pixels;
+    CHECK(ui->selector_push(f.p) && ui->render(f.p,&canvas,false) && f.pixels!=baseline,"v1 advanced");
+    CHECK(ui->selector_push(f.p) && ui->render(f.p,&canvas,false) && f.pixels==baseline,"v1 back");
+    ui->on_close(f.p);
+    f.screen->on_open(f.p,780,285);
+}
+
+void stateErrors(Fonic& f, const std::string& valid)
+{
+    auto reject = [&](std::string bad) {
+        CHECK(!f.load(std::move(bad)) && f.save()==valid,"invalid state leaves sound intact");
+    };
+    auto bad = valid;
+    bad[0] = 3;
+    reject(bad);
+    bad = valid;
+    bad.replace(15,4,valid,3,4); // duplicate first dial
+    reject(bad);
+    bad = valid;
+    bad.replace(7,8,8,char(0xff)); // NaN
+    reject(bad);
+    bad = valid;
+    bad.back() = char(0xff); // lock beyond last row, or out-of-range B value
+    reject(bad);
+    reject(valid.substr(0,valid.size()-1));
+
+    std::string bytes;
+    clap_ostream_t out{&bytes, [](const clap_ostream_t* s,const void* p,uint64_t n) -> int64_t {
+        auto& data = *static_cast<std::string*>(s->ctx);
+        const auto size = std::min<uint64_t>(7,n);
+        data.append(static_cast<const char*>(p),size);
+        return (int64_t)size;
+    }};
+    CHECK(f.states->save(f.p,&out) && bytes==valid,"short writes resume");
+    out.write = [](const clap_ostream_t*,const void*,uint64_t) -> int64_t { return -1; };
+    CHECK(!f.states->save(f.p,&out),"failed write reported");
+    clap_istream_t in{&bytes, [](const clap_istream_t* s,void* p,uint64_t) -> int64_t {
+        auto& data = *static_cast<std::string*>(s->ctx);
+        if (data.empty()) return -1;
+        *static_cast<char*>(p) = data.front();
+        data.erase(0,1);
+        return 1;
+    }};
+    CHECK(!f.states->load(f.p,&in) && f.save()==valid,"read error after last record");
+}
+
+void performance()
+{
+    Fonic f;
+    auto tool = [&](int i) { f.tap(50+97*(i%8),232+32*(i/8)); };
+    CHECK(f.screen->selector_push && f.screen->selector_push(f.p) && f.page == 8,"open Performance");
+    for (int i=0; i<12; ++i)
+    {
+        f.tap(60+129*(i%6),18+30*(i/6));
+        CHECK(f.page == (unsigned)i,"advanced page %d",i);
+    }
+    f.set(65,34);
+    f.tap(450,197); // lock FM
+    const auto before = f.save();
+    tool(0);
+    auto two = f.save();
+    CHECK(two.size() == before.size()+66*12,"B saved in full");
+    tool(3);
+    CHECK(f.save()==two,"audition never saved");
+    f.set(64,71);
+    f.set(65,97);
+    tool(2);
+    CHECK(f.value(64)==0 && f.value(65)==97 && f.value(49)==100,"swap and lock above 63");
+    tool(6);
+    CHECK(f.value(64)==71 && f.value(49)==0,"revert swap");
+    CHECK(f.load(two) && f.save()==two,"pair restored");
+    stateErrors(f,two);
+    tool(1);
+    f.tap(300,50);
+    f.tap(709,16);
+    CHECK(f.value(65)==34 && f.save()!=two,"browse B keeps A");
+    f.tap(52,16);
+    tool(8);
+    f.set(19,0.59);
+    f.set(18,0.73);
+    const auto locked = f.save();
+    tool(11);
+    auto variation = f.save();
+    CHECK(variation!=locked && f.value(19)==0.59 && f.value(18)==0.73,"category variation protects levels");
+    tool(6);
+    CHECK(f.save()==locked,"revert includes seed and pair");
+    tool(11);
+    CHECK(f.save()==variation,"repeat variation");
+    for (int i=0; i<5; ++i) tool(12);
+    tool(15);
+    CHECK(f.save()==variation,"zero percent identity");
+    f.tap(325,48);
+    f.down(190,110); f.move(190,72); f.up(190,72);
+    f.run();
+    CHECK(f.value(49)>0 && f.out.size()>=3 && std::all_of(f.out.begin(),f.out.end(),[](auto e){return e.second==49;}) &&
+          f.out.front().first==CLAP_EVENT_PARAM_GESTURE_BEGIN && f.out.back().first==CLAP_EVENT_PARAM_GESTURE_END,"one Morph gesture");
+    f.tap(710,48);
+    for (int i=0; i<3; ++i)
+    {
+        f.room=0;
+        f.down(194+i*129,100);
+        for (int j=0; j<310; ++j) f.move(194+i*129,j%120);
+        f.up(194+i*129,99);
+        f.set(63+i,13);
+        f.room=1000;
+        f.run();
+        CHECK(f.value(63+i)==13,"host wins at row %d",63+i);
+    }
+    tool(7);
+    CHECK(f.page==0,"Back restores original page");
+
+    DrumVoice::Params a,b,p;
+    fonic::Settings x,y,z;
+    a.oscDecayMs=71; a.noiseDecayMs=75; b.oscDecayMs=415; b.noiseDecayMs=375;
+    b.pitchModShape=2; b.pitchModRate=123;
+    fonic::MorphPlan plan;
+    plan.prepare(a,b,x,y,{});
+    z[fonic::Morph]=50;
+    plan.apply(p,z,1,0,true);
+    CHECK(std::abs(p.oscDecayMs-172)<1 && std::abs(p.noiseDecayMs-168)<1,"geometric decay times");
+    z[fonic::Morph]=0;
+    plan.apply(p,z,1,0,false);
+    CHECK(p.pitchModShape==2 && p.pitchModRate==123,"shape and rate latch together");
+    plan.apply(p,z,1,0,true);
+    CHECK(p.pitchModShape==0 && p.oscDecayMs==71,"endpoint A");
+}
+
 void longNames()
 {
     // The longest key and scale stand clear of their field's label: letters are at most three columns apart.
@@ -521,6 +661,17 @@ void longNames()
 int main()
 {
     if (! clap_entry.init("host")) return 1;
+    {
+        Fonic f;
+        const auto original = f.save();
+        for (int id : {33,39,40,63,64,65}) f.set(id,1.25);
+        const auto changed = f.save();
+        CHECK(changed[0]==2 && original[0]==1,"state versions");
+        Fonic copy;
+        CHECK(copy.load(changed) && copy.save()==changed,"extended state round trip");
+        stateErrors(copy,changed);
+        CHECK(copy.load(original) && copy.save()==original,"legacy bytes restore neutral settings");
+    }
     valueText();
     changedTexts();
     presetName();
@@ -529,6 +680,8 @@ int main()
     snapMenu();
     litPage();
     longNames();
+    legacyScreen();
+    performance();
     clap_entry.deinit();
     std::printf(failures ? "host test FAILED (%d)\n" : "host test passed\n", failures);
     return failures ? 1 : 0;

@@ -824,10 +824,10 @@ void liveJumps()
         const auto before = hit(voice, p, 22063);
         p.*j.value = j.to;
         voice.setParams(p);
-        Samples x(22050), right(22050);
+        Samples x(22052), right(22050);
+        std::copy(before.end() - 2, before.end(), x.begin());
         for (int i = 0; i < 22050; i += 63)
-            voice.process(x.data() + i, right.data() + i, 63);
-        x.insert(x.begin(), before.end() - 2, before.end());
+            voice.process(x.data() + 2 + i, right.data() + i, 63);
         const double steady = std::max(corner(before, 11025, 22063), corner(x, 11025, 22052));
         check(corner(x, 2, 11025) < j.limit * steady, j.name, corner(x, 2, 11025) / steady);
     }
@@ -1021,10 +1021,60 @@ void stereoSplits()
     __asm__ volatile ("vmsr fpscr, %0" :: "r" (saved) : "memory");
 #endif
 }
+// Compare pitch and transient shape against continuous sine modulation.
+// A single fitted gain isolates tuning and shape from level compensation.
+void secondOscillator()
+{
+    constexpr double rate = 44100, tau = 6.283185307179586;
+    constexpr int n = 4096;
+    auto render = [&](float hz, float mix, float fm, int block) {
+        DrumVoice voice;
+        voice.prepare(rate);
+        Params p;
+        p.oscFreqHz = hz;
+        p.oscDecayMs = 1000;
+        p.mix = 0;
+        voice.setParams(p);
+        voice.noteOn(60,1);
+        fonic::Settings a;
+        a[fonic::Second] = mix;
+        a[fonic::FM] = fm;
+        voice.startStrike(a);
+        Samples l(n),r(n);
+        for (int i=0; i<n; i+=block)
+            voice.process(l.data()+i,r.data()+i,std::min(n-i,block));
+        return l;
+    };
+    for (bool fm : {false,true})
+    {
+        const auto audio = render(220,fm ? 0 : 100,fm ? 75 : 0,64);
+        double aa = 0, ab = 0, bb = 0;
+        for (int i=0; i<n; ++i)
+        {
+            double average = 0;
+            for (int j=0; j<64; ++j)
+            {
+                const double t = (i+(j+0.5)/64.0)*220/rate;
+                const double delta = (std::cos(tau/8) - std::cos(tau*(0.125+2*t))) * 0.75/(2*tau);
+                average += std::sin(tau*(0.125+(fm ? t+delta : 2*t)));
+            }
+            const double ref = average/64 * std::exp(-std::log(1000.)*i/rate);
+            aa += audio[i]*audio[i]; ab += audio[i]*ref; bb += ref*ref;
+        }
+        const double error = std::sqrt(std::max(0.,1-ab*ab/(aa*bb)));
+        check(ab > 0 && error < 0.012, fm ? "FM vs 64x reference" : "ratio vs 64x reference",error);
+    }
+    const auto dry = render(13000,0,0,64);
+    check(dry == render(13000,0,100,64),"ultrasonic modulator suppressed",0);
+    const auto both = render(313,55,83,64);
+    check(both == render(313,55,83,1),"second source split invariance",0);
+}
+
 } // namespace
 
 int main()
 {
+    secondOscillator();
     linearNoise();
     envelopeTiming();
     repeatability();

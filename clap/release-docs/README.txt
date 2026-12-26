@@ -1,11 +1,71 @@
-Fonic 0.1.17
-============
+Fonic advanced controls (development build)
+===========================================
 
 A CLAP drum instrument for the SP-16: a Microtonic-style drum voice with a sine/triangle/saw oscillator, pitched
 sweep or random pitch modulation, a noise source through a resonant filter, distortion and EQ. One voice, the last
 note retriggers it; key 60 (middle C) plays the pitch set on OSC Freq.
 
 Fonic was called Minitonic before.
+
+Advanced controls
+-----------------
+
+Push the selector or tap Presets then Advanced. Turn the selector to
+change pages. Drag a dial up or down. Tap a switch to cycle its values.
+Back returns to the main panel.
+
+Protect an existing project by saving a copy before using new settings.
+Old projects start with the extra features off. A project saved with
+advanced features, locks or a second sound needs this build or later.
+
+Play a softer hit with Velocity > OSC Decay, Noise Decay or Filter above
+zero to shorten the body, shorten the noise or darken the sound. Negative
+values reverse the effect. The HIT line shows the target on the last
+routed strike. Full velocity leaves these three targets unchanged.
+
+On Filter, Blend offsets the LP, BP or HP selection. Depth, Attack and
+Decay add a moving cutoff. OSC Key at 100% follows the notes as usual.
+Both tracking dials pivot around key 60.
+
+A hit normally plays to the end. On Play, turn Gate on for note-off
+release. Legato retunes overlapping notes and Glide sets the transition
+time. Turn Bend on for pitch control from the host. Choose a pressure
+target and set AT Depth on Perform.
+
+Perform
+-------
+
+The knobs edit sound A. Copy A>B takes a snapshot. Load B lets you
+choose a factory sound without replacing A. Close the browser and turn
+Morph from 0% (A) to 100% (B). Record that knob to move between sounds
+with one motion lane. Velocity and pressure can also move Morph.
+
+Hear A or Hear B temporarily chooses an endpoint. Tap again or press
+Back to return to Morph. Swap brings B to the controls for editing.
+Clear B removes it. Revert restores the last sound replacement.
+Playback settings, pressure routing and snapping stay with A.
+
+Lock a dial or use Lock Page to protect its values during browsing,
+variation and morphing. Explicit edits always work. Tap the category
+name to cycle through the bank. Random chooses a related sound.
+Use Less or More to set the amount for Mutate. Tap the percentage to
+return to 25%. Both tools keep level and pan.
+
+Shaping a hit
+-------------
+
+Pitch + Clap adds an independent signed sweep. Select Clap on the
+Noise page to use Bursts, Spacing and Fall. Auto uses the classic attack
+timing. One burst starts directly on the noise decay.
+
+Attack sets starting phase and per-hit Variation. Add a filtered Click
+or accent the start of the hit with Punch. Both use Length. Leave
+headroom when combining accents, high resonance and EQ boosts.
+
+Oscillator 2 follows the first at a ratio and fine offset in cents.
+Its sine shares the amplitude envelope. FM can modulate oscillator 1
+with the second oscillator's direct Mix at zero. Leave both amounts
+at zero to skip the oscillator entirely.
 
 Smoother controls and less work in 0.1.17
 -----------------------------------------
@@ -156,7 +216,7 @@ Then, in the host app, put the instrument on a track, as the host's own document
 
 Controls
 --------
-Six encoder pages. The first four are the sections of the screen, read from top
+Twelve encoder pages. The first four are the sections of the screen, read from top
 to bottom. Output goes along each row from left to right. Below the frequency
 slider, Oscillator and Noise go down each column in turn, from left to right, so
 Rate comes straight after the Amount above it.
@@ -165,14 +225,20 @@ Page        1         2         3         4         5       6
 Output      Mix       EQ Freq   Distort   EQ Gain   Level   Pan
 Oscillator  Waveform  OSC Freq  Amount    Rate      Attack  Decay
 Noise       Mode      Freq      Q         Env       Attack  Decay
-Velocity    OSC       Noise     Mod
+Velocity    OSC       Noise     Mod       OSC Decay Noise Dec Filter
+Filter      Blend     Depth     Attack    Decay     Filt Key  OSC Key
+Play        Gate      Release   Bend      Legato    Glide     Pressure
+Perform     AT Depth  Morph     Vel Morph
+Pitch+Clap  Sweep     Time      Bursts    Spacing   Fall
+Attack      Phase     Variation Click     Tone      Length    Punch
+OSC 2       Ratio     Fine      Mix       FM Depth
 
 Amount and Rate are the pitch modulation. Its shape is on the screen (DECAY,
 SINE, RANDOM), and on SHIFT + encoder 1 where the host offers that. Noise Stereo
 works the same way. Velocity sets how strongly a hit's velocity drives the
 oscillator, the noise and the pitch modulation.
 
-The other two pages hold what KEY, SCALE, SNAP and SYNC do on the screen:
+Pages 5 and 6 control KEY, SCALE, SNAP and SYNC.
 
 Snap Pitch  Key, Scale, OSC Snap, OSC Degrees, Noise Snap, Noise Degrees
 Snap Time   OSC Attack, OSC Decay, Noise Attack, Noise Decay

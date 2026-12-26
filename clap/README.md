@@ -6,7 +6,7 @@ CLAP 1.2 instrument following the [sp16plugins](https://github.com/hdslave/sp16p
 
 - Plug-in id `io.github.minitonic.minitonic` (never change once released). The file is `Fonic.clap`. Up to 0.1.15 it was
   `minitonic.clap`.
-- 33 parameters, 6 [encoder pages](#encoders), `clap.state`, note port
+- 66 parameters, 12 [encoder pages](#encoders), `clap.state`, note port
   (CLAP dialect), NOTE_END, choke (64-frame fade), `CLAP_PROCESS_SLEEP` when silent. One monophonic voice, last note
   retriggers; key 60 = pitch 0.
 - Screen page (org.sixteen.screen v1+v2) and the 430 factory presets are built in.
@@ -24,11 +24,31 @@ again with the same page.
 | Output | Mix | EQ Freq | Distort | EQ Gain | Level | Pan | |
 | Oscillator | Waveform | OSC Freq | Mod Amount | Mod Rate | Attack | Decay | Mod Shape |
 | Noise | Filter Mode | Filter Freq | Filter Q | Env Shape | Attack | Decay | Stereo |
-| Velocity | OSC | Noise | Mod | | | | |
+| Velocity | OSC | Noise | Mod | OSC Decay | Noise Decay | Filter | |
 | Snap Pitch | Key | Scale | OSC Snap | OSC Degrees | Noise Snap | Noise Degrees | |
 | Snap Time | OSC Attack | OSC Decay | Noise Attack | Noise Decay | | | |
+| Filter | Blend | Depth | Attack | Decay | Filter Key | OSC Key | |
+| Play | Gate | Release | Bend | Legato | Glide | Pressure | |
+| Perform | AT Depth | Morph | Vel Morph | | | | |
+| Pitch + Clap | Sweep | Time | Bursts | Spacing | Fall | | |
+| Attack | Phase | Variation | Click | Tone | Length | Punch | |
+| Oscillator 2 | Ratio | Fine | Mix | FM Depth | | | |
 
-Slot 7 is under SHIFT on hosts that offer it. Its controls are also buttons on the screen.
+Slot 7 is under SHIFT on hosts that offer it. Its controls are also buttons on the main screen.
+
+## Advanced controls
+
+Push the selector or open **Presets → Advanced**. Turn the selector to move between pages. Tap a switch or drag a dial vertically. Back returns to the previous main page. The original IDs 0–32 and their occupied slots are unchanged. Advanced state requires this version or later. Back up projects before opening them with an older plug-in.
+
+- **Velocity** adds bipolar decay and cutoff depths. Full hits keep the displayed times and cutoff. Positive amounts shorten or darken quieter hits. Filter Blend moves from the stepped mode towards the adjacent modes. Filter and oscillator tracking pivot at note 60.
+- **Play** defaults to one-shot. Gate releases the current note on a matching note-off. Legato keeps the envelopes going on overlapping notes. Glide controls the pitch transition. Bend accepts host tuning. Choose a pressure destination and turn up AT Depth on Perform.
+- **Perform** edits A. Use Copy A>B to save the current sound, or Load B to choose a preset without replacing A. Swap puts B on the dials and reverses Morph. Hear A and Hear B temporarily override Morph. Tap again or leave Advanced to stop comparing. Clear B removes the second sound. Revert restores the last replacement.
+- Record **Morph** to move one voice between the endpoints. Velocity and pressure can offset its position. Pitch mode and its rate switch together on a strike. Playback, routing and snapping stay with A. Use Lock or Lock Page to keep controls through browsing, variation and morphing. A direct edit still changes a locked dial.
+- Tap the category name to cycle through the bank. Random selects a related set of dial values. Less and More adjust the percentage used by Mutate. Tap the percentage to return to 25%. A zero-percent mutation does nothing. Both operations protect level and pan, and limit increases in resonance.
+- **Pitch + Clap** adds an independent signed pitch sweep. Choose Clap on the Noise page. Auto retains the original burst pattern. A count of one plays just the decay. Larger counts use Spacing and Fall between bursts.
+- **Attack** sets phase in degrees, randomizes it per hit with Variation, and adds a short filtered click and gain accent before drive. Length controls both. **Oscillator 2** follows the played pitch at the selected ratio and cents offset. Its sine shares the original amplitude envelope. FM works with Mix at zero.
+
+The desktop editor offers the same synthesis controls under Advanced and saves a B snapshot with the session. The SP-16 browser, locks and variation tools use the device screen.
 
 ## Desktop build + smoke test (Windows/MSVC)
 

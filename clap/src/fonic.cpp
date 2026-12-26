@@ -15,6 +15,8 @@
 #include "presets.h"
 
 #include "DrumVoice.h"
+#include "Performance.h"
+#include "Morph.h"
 #include "snap.h"
 
 #include <sixteen/screen.h>
@@ -51,7 +53,7 @@ enum Param : clap_id
     kVelOsc, kVelNoise, kVelMod,
     kSnapKey, kSnapMode, kSnapOsc, kSnapOscDeg, kSnapNoise, kSnapNoiseDeg,
     kSnapOscAtk, kSnapOscDec, kSnapNoiseAtk, kSnapNoiseDec,
-    kParamCount
+    kParamCount = ParameterCount
 };
 
 // ---- Stored 0..1 value -> value in the DrumVoice's units (same curves as the JUCE parameter layout) ----------------
@@ -243,6 +245,42 @@ bool degFrom(const char* s, double* v) // the degrees that are in, such as 1-3-5
 constexpr uint32_t kAuto = CLAP_PARAM_IS_AUTOMATABLE;
 constexpr uint32_t kEnum = kAuto | CLAP_PARAM_IS_STEPPED | CLAP_PARAM_IS_ENUM;
 
+template<AdvancedId Id>
+void controlText(double v, char* out, uint32_t n)
+{
+    if constexpr (toggle(Id)) nameText<OffOn>(v, out, n);
+    else if constexpr (Id == PressureTarget) std::snprintf(out, n, "%s", targets[(int)v]);
+    else if constexpr (Id == Bursts)
+    {
+        if (v == 0) std::snprintf(out,n,"Auto");
+        else std::snprintf(out,n,"%d",(int)v);
+    }
+    else
+    {
+        const auto& spec = advanced[Id - VelBody];
+        std::snprintf(out, n, "%.5g%s%s", v, *spec.unit ? " " : "", spec.unit);
+    }
+}
+
+template<AdvancedId Id>
+bool controlFrom(const char* text, double* value)
+{
+    if constexpr (toggle(Id)) return nameFrom<OffOn>(text,value);
+    if constexpr (Id == PressureTarget)
+        for (unsigned i=0; i<5; ++i)
+            if (same(text,targets[i])) { *value = i; return true; }
+    if constexpr (Id == Bursts)
+        if (same(text,"Auto")) { *value = 0; return true; }
+    return readNumber(text,*value,{advanced[Id-VelBody].unit});
+}
+
+template<AdvancedId Id>
+constexpr ParamInfo control()
+{
+    constexpr auto p = advanced[Id-VelBody];
+    return {Id,p.name,p.low,p.high,p.initial, steppedControl(Id) ? kEnum : kAuto, controlText<Id>,controlFrom<Id>};
+}
+
 // Defaults are the JUCE plug-in's, expressed as stored 0..1 values. Ids are the parameter order: never change them.
 const ParamInfo kParams[kParamCount] = {
     {kOscWave, "OSC Waveform", 0, 2, 0, kAuto, morphText, numberFrom},
@@ -278,6 +316,39 @@ const ParamInfo kParams[kParamCount] = {
     {kSnapOscDec, "Snap OSC Decay", 0, 1, 0, kEnum, nameText<OffOn>, nameFrom<OffOn>},
     {kSnapNoiseAtk, "Snap Noise Attack", 0, 1, 0, kEnum, nameText<OffOn>, nameFrom<OffOn>},
     {kSnapNoiseDec, "Snap Noise Decay", 0, 1, 0, kEnum, nameText<OffOn>, nameFrom<OffOn>},
+    control<VelBody>(),
+    control<VelTail>(),
+    control<VelCut>(),
+    control<Blend>(),
+    control<FilterDepth>(),
+    control<FilterAttack>(),
+    control<FilterDecay>(),
+    control<FilterTrack>(),
+    control<OscTrack>(),
+    control<Gate>(),
+    control<Release>(),
+    control<Bend>(),
+    control<Legato>(),
+    control<Glide>(),
+    control<PressureTarget>(),
+    control<PressureDepth>(),
+    control<Morph>(),
+    control<VelMorph>(),
+    control<Sweep>(),
+    control<SweepTime>(),
+    control<Bursts>(),
+    control<Spacing>(),
+    control<Fall>(),
+    control<Phase>(),
+    control<Jitter>(),
+    control<Click>(),
+    control<Tone>(),
+    control<Length>(),
+    control<Punch>(),
+    control<Ratio>(),
+    control<Fine>(),
+    control<Second>(),
+    control<FM>()
 };
 static_assert(sizeof(kParams) / sizeof(kParams[0]) == kParamCount, "parameter table out of step with the enum");
 
@@ -289,9 +360,15 @@ const tpl::RemotePage kPages[] = {
     {"Output", {kMix, kEqFreq, kDistort, kEqGain, kLevel, kPan, kNone, kNone}},
     {"Oscillator", {kOscWave, kOscFreq, kPitchModAmt, kPitchModRate, kOscAttack, kOscDecay, kPitchModShape, kNone}},
     {"Noise", {kNoiseFiltMode, kNoiseFiltFreq, kNoiseQ, kNoiseEnvShape, kNoiseAttack, kNoiseDecay, kNoiseStereo, kNone}},
-    {"Velocity", {kVelOsc, kVelNoise, kVelMod, kNone, kNone, kNone, kNone, kNone}},
+    {"Velocity", {kVelOsc, kVelNoise, kVelMod, VelBody, VelTail, VelCut, kNone, kNone}},
     {"Snap Pitch", {kSnapKey, kSnapMode, kSnapOsc, kSnapOscDeg, kSnapNoise, kSnapNoiseDeg, kNone, kNone}},
     {"Snap Time", {kSnapOscAtk, kSnapOscDec, kSnapNoiseAtk, kSnapNoiseDec, kNone, kNone, kNone, kNone}},
+    {"Filter", {Blend, FilterDepth, FilterAttack, FilterDecay, FilterTrack, OscTrack, kNone, kNone}},
+    {"Play", {Gate, Release, Bend, Legato, Glide, PressureTarget, kNone, kNone}},
+    {"Perform", {PressureDepth, Morph, VelMorph, kNone, kNone, kNone, kNone, kNone}},
+    {"Pitch + Clap", {Sweep, SweepTime, Bursts, Spacing, Fall, kNone, kNone, kNone}},
+    {"Attack", {Phase, Jitter, Click, Tone, Length, Punch, kNone, kNone}},
+    {"Oscillator 2", {Ratio, Fine, Second, FM, kNone, kNone, kNone, kNone}},
 };
 
 const char* const kFeatures[] = {CLAP_PLUGIN_FEATURE_INSTRUMENT, CLAP_PLUGIN_FEATURE_DRUM_MACHINE,
@@ -308,7 +385,7 @@ const clap_plugin_descriptor_t kDescriptor = {CLAP_VERSION_INIT, "io.github.mini
 namespace
 {
 const tpl::PluginDef kDef = {&kDescriptor, kParams, tpl::paramCountOf(kParams), kPages,
-                             sizeof(kPages) / sizeof(kPages[0]), false, 1};
+                             sizeof(kPages) / sizeof(kPages[0]), false, 2};
 
 constexpr uint32_t kChokeFrames = 64; // a choke fades over 1.5 ms: short enough to be "at once", long enough not to click
 
@@ -326,10 +403,12 @@ class FonicScreen
     uint32_t paint(tpl::Canvas& c, bool full, sixteen_screen_rect_t* dirty, uint32_t maxDirty);
     bool touch(int32_t phase, int32_t x, int32_t y);
     bool selectorTurn(int32_t delta);
+    bool push();
     // An encoder was turned on the host's page (any thread): the lit tab follows that page.
     void followParam(uint32_t index);
     // A preset or state set every parameter: the finger no longer holds the control it was dragging. [main]
     void cancelDrag();
+    void invalidate() { valid_ = false; }
 
     static const sixteen_plugin_screen_t kVersion2;
     static const sixteen_plugin_screen_v1_t kVersion1;
@@ -375,12 +454,15 @@ class FonicScreen
         double v[kParamCount] = {};
         int page = 0, preset = -1, cat = 0, top = 0, popup = 0;
         double bpm = 0;
+        std::array<float,3> hit{};
         bool browse = false;
     };
     void layout();
     void add(clap_id id, Kind kind, const tpl::Rect& r, const char* label, int section, int step = 0);
     bool differs(int panel, const View& a, const View& b) const;
     void draw(tpl::Canvas& c, int panel, const View& v);
+    void drawAdvanced(tpl::Canvas& c, const View& v);
+    void touchAdvanced(int phase, int x, int y);
     void drawBrowse(tpl::Canvas& c, const View& v);
     bool touchBrowse(int32_t phase, int32_t x, int32_t y);
     bool touchPopup(int32_t x, int32_t y);
@@ -401,7 +483,10 @@ class FonicScreen
     int ncat_ = 0, bcat_ = 0, btop_ = 0;
     View shown_{};
     bool valid_ = false; // false: the canvas holds nothing of ours yet
-    bool browse_ = false;
+    bool browse_ = false, advanced_ = false, choosingB_ = false;
+    int bPreset_ = -1, amount_ = 25;
+    clap_id activeDial_ = kNone;
+    uint32_t returnPage_ = 0;
     int popup_ = 0; // 0 none, 1 key, 2 scale, 3 osc snap, 4 noise snap
     uint32_t page_ = 0; // the encoders' page: a section, or one of the two snap pages, which light no tab
     std::atomic<uint32_t> hostPage_{0}, hostPageSerial_{0};
@@ -458,6 +543,10 @@ class Fonic final : public tpl::PluginBase
     }
 
     FonicScreen& screen() { return screen_; }
+    std::array<float,3> hit() const
+    {
+        return {hitValues_[0].load(),hitValues_[1].load(),hitValues_[2].load()};
+    }
     int currentPreset() const { return preset_; }
     double bpm() const { return bpm_.load(std::memory_order_relaxed); }
 
@@ -477,6 +566,120 @@ class Fonic final : public tpl::PluginBase
             host_->request_callback(host_);
     }
 
+    using Dials = std::array<double,kParamCount>;
+    const tpl::Extras& pair() const { return extras_; }
+    bool canUndo() const { return undo_.valid; }
+
+    Dials current() const
+    {
+        Dials a;
+        for (unsigned i = 0; i < kParamCount; ++i) a[i] = value(i);
+        return a;
+    }
+
+    Dials factory(int row) const
+    {
+        Dials a;
+        for (unsigned i = 0; i < kParamCount; ++i)
+            a[i] = i < kPresetValues ? clamp(i,kPresets[row].values[i]) : kParams[i].def;
+        return a;
+    }
+
+    void remember()
+    {
+        undo_ = {current(),extras_,preset_,true};
+        undo_.extra.audition = extras_.audition = 0;
+    }
+
+    void replace(const Dials& a)
+    {
+        setAllFromMain(a.data());
+        markDirty();
+        if (hostParams_ && hostParams_->rescan)
+            hostParams_->rescan(host_,CLAP_PARAM_RESCAN_VALUES | (newShape() ? CLAP_PARAM_RESCAN_TEXT : 0));
+    }
+
+    void revert()
+    {
+        if (!undo_.valid) return;
+        extras_ = undo_.extra;
+        preset_ = undo_.name;
+        undo_.valid = false;
+        replace(undo_.a);
+    }
+
+    void capture(int row = -1)
+    {
+        remember();
+        extras_.b = row < 0 ? undo_.a : factory(row);
+        extras_.hasB = true;
+        publishOnly();
+    }
+
+    void discard()
+    {
+        if (!extras_.hasB) return;
+        remember();
+        extras_.hasB = false;
+        publishOnly();
+    }
+
+    void swapSides()
+    {
+        if (!extras_.hasB) return;
+        remember();
+        auto a = undo_.a;
+        for (unsigned i = 0; i < kParamCount; ++i)
+            if (!extras_.locks[i] && (i < kPresetValues || (i >= VelBody && i < Gate) || i >= Sweep))
+                std::swap(a[i],extras_.b[i]);
+        if (!extras_.locks[Morph]) a[Morph] = 100 - a[Morph];
+        preset_ = -1;
+        replace(a);
+    }
+
+    void audition(int side)
+    {
+        if (!extras_.hasB || extras_.audition == side) return;
+        extras_.audition = side;
+        publishOnly(false);
+    }
+
+    void lock(const tpl::Rows& rows)
+    {
+        if ((extras_.locks & rows) == rows) extras_.locks &= ~rows;
+        else extras_.locks |= rows;
+        publishOnly();
+    }
+
+    void vary(unsigned first, unsigned size, int percent, bool random)
+    {
+        if (percent == 0 || !size || first + size > kPresetCount) return;
+        remember();
+        auto a = undo_.a;
+        auto draw = [this]() {
+            uint32_t x = extras_.seed ? extras_.seed : 0x5a17bd1u;
+            x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+            extras_.seed = x;
+            return x;
+        };
+        // A whole donor keeps pitch shape/rate and noise envelopes together.
+        const auto donor = factory(first + draw() % size);
+        const double t = random ? 1.0 : 0.01 * percent;
+        const bool takeModes = random || (int)(draw()%100) < percent;
+        for (unsigned i = 0; i < kPresetValues; ++i)
+        {
+            if (extras_.locks[i] || i == kLevel || i == kPan) continue;
+            if ((i == kPitchModShape || i == kPitchModRate) &&
+                (extras_.locks[kPitchModShape] || extras_.locks[kPitchModRate])) continue;
+            const bool group = (kParams[i].flags & CLAP_PARAM_IS_STEPPED) || i == kPitchModRate;
+            if (group && !takeModes) continue;
+            a[i] = group ? donor[i] : a[i] + t*(donor[i]-a[i]);
+            if (i == kNoiseQ) a[i] = std::min(a[i],std::max(undo_.a[i],0.53));
+        }
+        preset_ = -1;
+        replace(a);
+    }
+
     // clap.preset-load: the host passes back the load key it got from the preset-discovery factory. [main]
     bool loadPreset(const char* key)
     {
@@ -485,13 +688,12 @@ class Fonic final : public tpl::PluginBase
         for (uint32_t i = 0; i < kPresetCount; ++i)
             if (! std::strcmp(kPresets[i].key, key))
             {
-                double vals[kParamCount];
-                for (uint32_t j = 0; j < kParamCount; ++j)
-                    vals[j] = j < kPresetValues ? kPresets[i].values[j] : kParams[j].def; // a preset sounds as made: no snap
-                setAllFromMain(vals);
-                preset_ = (int) i;
-                if (hostParams_)
-                    hostParams_->rescan(host_, CLAP_PARAM_RESCAN_VALUES | (newShape() ? CLAP_PARAM_RESCAN_TEXT : 0));
+                remember();
+                auto vals = factory((int)i);
+                for (unsigned j = 0; j < kParamCount; ++j)
+                    if (extras_.locks[j]) vals[j] = undo_.a[j];
+                preset_ = (int)i;
+                replace(vals);
                 if (hostPresetLoad_)
                     hostPresetLoad_->loaded(host_, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, key);
                 return true;
@@ -502,7 +704,7 @@ class Fonic final : public tpl::PluginBase
     }
 
   protected:
-    void onReplaceAll() override { screen_.cancelDrag(); }
+    void onReplaceAll() override { screen_.cancelDrag(); screen_.invalidate(); }
 
     void onMainThread() override
     {
@@ -519,6 +721,8 @@ class Fonic final : public tpl::PluginBase
 
     void onStateLoaded(uint64_t note) override
     {
+        undo_.valid = false;
+        screen_.invalidate();
         preset_ = presetByValues();
         for (uint32_t i = 0; note && i < kPresetCount; ++i)
             if (keyHash(kPresets[i].key) == note)
@@ -532,6 +736,9 @@ class Fonic final : public tpl::PluginBase
     bool onActivate(double sampleRate) override
     {
         voice_.prepare(sampleRate);
+        playing_.prepare(sampleRate);
+        for (unsigned i = VelBody; i < kParamCount; ++i)
+            updateControl(i, audioValue(i));
         pushParams();
         onReset();
         return true;
@@ -540,6 +747,10 @@ class Fonic final : public tpl::PluginBase
     void onReset() override
     {
         voice_.reset();
+        playing_.reset();
+        bends_.fill(0);
+        pressures_.fill(0);
+        extendedHit_ = false;
         live_ = false;
         chokeLeft_ = 0;
         dirty_ = true;
@@ -547,10 +758,25 @@ class Fonic final : public tpl::PluginBase
 
     void onHostGesture(uint32_t index) override { screen_.followParam(index); }
 
+    void updateControl(unsigned index, double v)
+    {
+        const auto id = static_cast<AdvancedId>(index);
+        playing_.controls[id] = (float)v;
+        const auto bit = uint64_t(1) << (index - VelBody);
+        if (v == kParams[index].def) mode_ &= ~bit;
+        else mode_ |= bit;
+    }
+
     void onParamChanged(uint32_t index, double v) override
     {
+        if ((mode_ & hasPair) && index != Morph && index != VelMorph) rebuild_ = true;
         // A pending group of edits is mapped together at the next slice.
-        if (!dirty_ && index == kPan)
+        if (index >= VelBody)
+        {
+            updateControl(index,v);
+            if (live_ && mode_) extendedHit_ = true;
+        }
+        if (!dirty_ && index == kPan && !mode_ && !extendedHit_)
             voice_.setPan((float) v);
         else
             dirty_ = true;
@@ -573,7 +799,8 @@ class Fonic final : public tpl::PluginBase
         ScopedFlushToZero ftz;
         slices(
             p, [&](uint32_t from, uint32_t to) { render(left + from, right + from, to - from, to, p); },
-            [&](const clap_event_header_t* e) { handle(e, p->out_events); });
+            [&](const clap_event_header_t* e) { handle(e, p->out_events); },
+            [this] { return playing_.controls[Bend] || playing_.controls[PressureTarget]; });
 
         // Silent output and nothing pending: the host may stop calling process until the next note or edit (SPEC 11).
         return live_ || chokeLeft_ ? CLAP_PROCESS_CONTINUE : CLAP_PROCESS_SLEEP;
@@ -629,20 +856,64 @@ class Fonic final : public tpl::PluginBase
     };
     Curve oscFreq_, modRate_, oscAttack_, oscDecay_, noiseFreq_, noiseQ_, noiseAttack_, noiseDecay_, eqFreq_;
 
-    void pushParams()
+    static constexpr uint64_t hasPair = 1ull << 40;
+    void onExtrasChanged() override
     {
-        voice_.updateParams([this](DrumVoice::Params& q) { mapParams(q); });
+        if (audioExtras().hasB) mode_ |= hasPair;
+        else if (mode_ & hasPair)
+        {
+            mode_ &= ~hasPair;
+            for (unsigned i = VelBody; i < kParamCount; ++i) updateControl(i,audioValue(i));
+        }
+        else return; // locks and the variation seed alone are editor-only
+        rebuild_ = dirty_ = true;
+        if (live_) extendedHit_ = true;
+    }
+
+    void pushParams(bool strike = false)
+    {
+        if (mode_ || extendedHit_)
+        {
+            if (mode_ & hasPair) mapPair(strike);
+            else mapParams(playing_.patch);
+            if (!strike) playing_.update(voice_);
+        }
+        else voice_.updateParams([this](DrumVoice::Params& q) { mapParams(q); });
         dirty_ = false;
+    }
+
+    void mapPair(bool strike)
+    {
+        const auto& x = audioExtras();
+        if (rebuild_)
+        {
+            DrumVoice::Params a,b;
+            Settings left,right;
+            raw(a,[this](unsigned i) { return audioValue(i); });
+            raw(b,[&x](unsigned i) { return x.b[i]; });
+            for (unsigned i = VelBody; i < kParamCount; ++i)
+            {
+                left[(AdvancedId)i] = (float)audioValue(i);
+                right[(AdvancedId)i] = (float)x.b[i];
+            }
+            pairPlan_.prepare(a,b,left,right,x.locks);
+            rebuild_ = false;
+        }
+        pairPlan_.apply(playing_.patch,playing_.controls,playing_.velocity,playing_.pressure,strike,x.audition);
+        quantize(playing_.patch);
     }
 
     void mapParams(DrumVoice::Params& q)
     {
-        const auto v = [this](clap_id id) { return audioValue(id); };
+        raw(q,[this](unsigned i) { return audioValue(i); });
+        quantize(q);
+    }
+
+    template <class Values>
+    void raw(DrumVoice::Params& q, Values v)
+    {
         q.oscWave = (float) v(kOscWave);
         q.oscFreqHz = oscFreq_.map((float) v(kOscFreq), rFreqF);
-        const int key = (int) v(kSnapKey), mode = (int) v(kSnapMode); // stepped params are already integral (clamp rounds them)
-        if (v(kSnapOsc) >= 0.5)
-            q.oscFreqHz = (float) snapFrequency(q.oscFreqHz, key, mode, (int) v(kSnapOscDeg));
         q.pitchModShape = (int) v(kPitchModShape);
         q.pitchModAmt = (float) rModAmt(v(kPitchModAmt));
         q.pitchModRate = modRate_.map((float) v(kPitchModRate), rRateF);
@@ -650,8 +921,6 @@ class Fonic final : public tpl::PluginBase
         q.oscDecayMs = oscDecay_.map((float) v(kOscDecay), rDecayF);
         q.noiseFiltMode = (float) v(kNoiseFiltMode);
         q.noiseFiltFreq = noiseFreq_.map((float) v(kNoiseFiltFreq), rFreqF);
-        if (v(kSnapNoise) >= 0.5)
-            q.noiseFiltFreq = (float) snapFrequency(q.noiseFiltFreq, key, mode, (int) v(kSnapNoiseDeg));
         q.noiseQ = noiseQ_.map((float) v(kNoiseQ), rQF);
         q.noiseEnvShape = (int) v(kNoiseEnvShape);
         q.noiseAttackMs = noiseAttack_.map((float) v(kNoiseAttack), rAttackF);
@@ -666,6 +935,16 @@ class Fonic final : public tpl::PluginBase
         q.velOsc = (float) v(kVelOsc);
         q.velNoise = (float) v(kVelNoise);
         q.velMod = (float) v(kVelMod);
+    }
+
+    void quantize(DrumVoice::Params& q)
+    {
+        const auto v = [this](clap_id id) { return audioValue(id); };
+        const int key = (int) v(kSnapKey), mode = (int) v(kSnapMode); // stepped params are already integral (clamp rounds them)
+        if (v(kSnapOsc) >= 0.5)
+            q.oscFreqHz = (float) snapFrequency(q.oscFreqHz, key, mode, (int) v(kSnapOscDeg));
+        if (v(kSnapNoise) >= 0.5)
+            q.noiseFiltFreq = (float) snapFrequency(q.noiseFiltFreq, key, mode, (int) v(kSnapNoiseDeg));
         timeSnap_ = v(kSnapOscAtk) >= 0.5 || v(kSnapOscDec) >= 0.5 ||
                     v(kSnapNoiseAtk) >= 0.5 || v(kSnapNoiseDec) >= 0.5;
         if (!timeSnap_) return;
@@ -688,8 +967,14 @@ class Fonic final : public tpl::PluginBase
         e.channel = channel_;
         e.key = key_;
         e.note_id = noteId_;
-        out->try_push(out, &e.header);
+        if (out && out->try_push) out->try_push(out, &e.header);
         live_ = false;
+    }
+
+    int processVoice(float* left, float* right, int frames)
+    {
+        if (extendedHit_ && playing_.moving()) return playing_.process(voice_,left,right,frames);
+        return voice_.process(left,right,frames);
     }
 
     // The advertised port is stereo. If a host supplies a single
@@ -702,7 +987,7 @@ class Fonic final : public tpl::PluginBase
         while (done < frames)
         {
             const uint32_t n = std::min(capacity, frames - done);
-            const auto rendered = (uint32_t) voice_.process(out + done, right, (int) n);
+            const auto rendered = (uint32_t) processVoice(out + done, right, (int) n);
             for (uint32_t i = 0; i < rendered; ++i)
                 out[done + i] = (out[done + i] + right[i]) * 0.5f;
             done += rendered;
@@ -721,7 +1006,7 @@ class Fonic final : public tpl::PluginBase
             pushParams();
         const uint32_t n = chokeLeft_ ? std::min(frames, chokeLeft_) : frames;
         const auto rendered = left == right ? renderMono(left, n)
-                                            : (uint32_t) voice_.process(left, right, (int) n);
+                                            : (uint32_t) processVoice(left, right, (int) n);
 
         if (chokeLeft_)
         {
@@ -756,6 +1041,24 @@ class Fonic final : public tpl::PluginBase
             endNote(endFrame - frames + (rendered ? rendered - 1 : 0), p->out_events);
     }
 
+    void expression(const clap_event_note_expression_t& e)
+    {
+        const bool tuning = e.expression_id == CLAP_NOTE_EXPRESSION_TUNING;
+        if ((!tuning && e.expression_id != CLAP_NOTE_EXPRESSION_PRESSURE) || !std::isfinite(e.value) ||
+            e.port_index > 0 || e.channel < -1 || e.channel > 15) return;
+        const float v = (float)(tuning ? std::clamp(e.value,-120.,120.) : std::clamp(e.value,0.,1.));
+        if (e.key == -1 && e.note_id == -1)
+        {
+            auto& dest = tuning ? bends_ : pressures_;
+            if (e.channel < 0) dest.fill(v);
+            else dest[e.channel] = v;
+        }
+        if (!live_ || (e.channel >= 0 && e.channel != channel_) || (e.key >= 0 && e.key != key_) ||
+            (e.note_id >= 0 && e.note_id != noteId_)) return;
+        (tuning ? playing_.bend : playing_.pressure) = v;
+        if (mode_ && (tuning ? playing_.controls[Bend] : playing_.controls[PressureTarget])) dirty_ = true;
+    }
+
     void handle(const clap_event_header_t* e, const clap_output_events_t* out)
     {
         if (paramEvent(e) || e->space_id != CLAP_CORE_EVENT_SPACE_ID)
@@ -765,15 +1068,47 @@ class Fonic final : public tpl::PluginBase
         case CLAP_EVENT_NOTE_ON:
         {
             const auto& n = *reinterpret_cast<const clap_event_note_t*>(e);
-            if (n.key < 0 || n.key > 127)
+            if (n.key < 0 || n.key > 127 || n.channel < 0 || n.channel > 15 || n.port_index != 0 ||
+                !std::isfinite(n.velocity) || n.velocity < 0 || n.velocity > 1)
                 return;
+            const bool join = live_ && !chokeLeft_ && extendedHit_;
             if (live_)
                 endNote(e->time, out); // the retrigger ends the previous note
             // The envelopes latch at note-on. Follow tempo-only changes
             // here without touching an ongoing hit or remapping every block.
-            if (dirty_ || (timeSnap_ && snappedBpm_ != bpm_.load(std::memory_order_relaxed)))
-                pushParams();
-            voice_.noteOn(n.key, (float) n.velocity);
+            const bool map = dirty_ || (timeSnap_ && snappedBpm_ != bpm_.load(std::memory_order_relaxed));
+            if (mode_)
+            {
+                extendedHit_ = true;
+                playing_.bend = bends_[n.channel];
+                playing_.pressure = pressures_[n.channel];
+                playing_.velocity = (float)n.velocity;
+                if (map || (mode_ & hasPair)) pushParams(true);
+                const bool struck = playing_.note(voice_, n.key, (float)n.velocity, join);
+                const auto& controls = playing_.controls;
+                if (struck && (controls[VelBody] || controls[VelTail] || controls[VelCut]))
+                {
+                    const auto& hit = voice_.hitTargets();
+                    hitValues_[0].store(hit.oscDecayMs,std::memory_order_relaxed);
+                    hitValues_[1].store(hit.noiseDecayMs,std::memory_order_relaxed);
+                    hitValues_[2].store(hit.noiseFiltFreq,std::memory_order_relaxed);
+                    screenChanged();
+                }
+            }
+            else
+            {
+                if (extendedHit_)
+                {
+                    extendedHit_ = false;
+                    playing_.reset();
+                    pushParams();
+                }
+                else if (map) pushParams();
+                playing_.adopt(n.key, (float)n.velocity);
+                playing_.pressure = pressures_[n.channel];
+                playing_.bend = bends_[n.channel];
+                voice_.noteOn(n.key, (float)n.velocity);
+            }
             live_ = true;
             chokeLeft_ = 0;
             port_ = n.port_index;
@@ -782,6 +1117,10 @@ class Fonic final : public tpl::PluginBase
             noteId_ = n.note_id;
             break;
         }
+        case CLAP_EVENT_NOTE_EXPRESSION:
+            expression(*reinterpret_cast<const clap_event_note_expression_t*>(e));
+            break;
+        case CLAP_EVENT_NOTE_OFF:
         case CLAP_EVENT_NOTE_CHOKE:
         {
             // -1 in port, channel, key or note_id matches everything (CLAP wildcards, SPEC 4).
@@ -789,7 +1128,10 @@ class Fonic final : public tpl::PluginBase
             if (live_ && ! chokeLeft_ && (n.port_index < 0 || n.port_index == port_) &&
                 (n.channel < 0 || n.channel == channel_) && (n.key < 0 || n.key == key_) &&
                 (n.note_id < 0 || n.note_id == noteId_))
-                chokeLeft_ = kChokeFrames;
+            {
+                if (e->type == CLAP_EVENT_NOTE_CHOKE) chokeLeft_ = kChokeFrames;
+                else playing_.off();
+            }
             break;
         }
         case CLAP_EVENT_TRANSPORT:
@@ -798,7 +1140,7 @@ class Fonic final : public tpl::PluginBase
             if (e->size >= sizeof(clap_event_transport_t))
                 updateTempo(*reinterpret_cast<const clap_event_transport_t*>(e));
             break;
-        default: // One-shot drums ignore note-off, MIDI and expressions.
+        default:
             break;
         }
     }
@@ -838,12 +1180,20 @@ class Fonic final : public tpl::PluginBase
         return nullptr;
     }
 
+    struct History { Dials a; tpl::Extras extra; int name; bool valid; } undo_{};
+    std::atomic<float> hitValues_[3]{{0},{0},{0}};
+    MorphPlan pairPlan_;
+    bool rebuild_ = true;
     FonicScreen screen_;
     int preset_ = -1; // the bundled preset loaded last, for the screen
     std::atomic<bool> textsChanged_{false};
     std::atomic<int> textShape_{0}; // the shape the host was last told about; a new instance has the default, Decaying
     std::atomic<double> bpm_{120.0}; // the host transport's tempo; snapTime's reference
     DrumVoice voice_;
+    Performance playing_;
+    uint64_t mode_ = 0;
+    bool extendedHit_ = false;
+    std::array<float,16> bends_{}, pressures_{};
     bool dirty_ = true;
     bool timeSnap_ = false;
     double snappedBpm_ = 120.0;
@@ -1012,7 +1362,7 @@ void FonicScreen::open(int width, int height)
     height_ = height;
     layout();
     valid_ = false;
-    browse_ = false;
+    browse_ = choosingB_ = false;
     popup_ = 0;
     endDrag(); // a new canvas: the controls are somewhere else now
     m_.screenRendered();
@@ -1023,7 +1373,8 @@ void FonicScreen::open(int width, int height)
 void FonicScreen::close()
 {
     endDrag();
-    browse_ = false;
+    m_.audition(0);
+    browse_ = choosingB_ = false;
     popup_ = 0;
 }
 
@@ -1041,11 +1392,18 @@ void FonicScreen::takeHostPage()
         return;
     hostPageSeen_ = serial;
     page_ = hostPage_.load(std::memory_order_relaxed); // an encoder was turned on the host's page
+    if (page_ >= 6 && !advanced_ && !browse_ && !popup_)
+    {
+        endDrag();
+        advanced_ = true;
+        returnPage_ = 0;
+        valid_ = false;
+    }
 }
 
 void FonicScreen::selectPage(uint32_t page)
 {
-    if (page >= kSections)
+    if (page >= (advanced_ ? std::size(kPages) : kSections))
         return;
     takeHostPage(); // an encoder turned before this must not light its section over the one chosen now
     page_ = page;
@@ -1056,18 +1414,18 @@ void FonicScreen::endDrag()
 {
     // A drag ends with its gesture, also when the page closes or the canvas changes under the finger: after
     // on_close no touch UP arrives (SPEC 9.7).
-    if (drag_ < 0)
-        return;
-    const clap_id id = ctl_[drag_].id;
+    if (drag_ < 0 && activeDial_ == kNone) return;
+    const clap_id id = activeDial_ != kNone ? activeDial_ : ctl_[drag_].id;
+    activeDial_ = kNone;
     drag_ = -1;
     m_.editFromScreen(id, m_.value(id), tpl::PluginBase::Gesture::End);
 }
 
 void FonicScreen::cancelDrag()
 {
-    if (drag_ < 0)
-        return;
-    const clap_id id = ctl_[drag_].id;
+    if (drag_ < 0 && activeDial_ == kNone) return;
+    const clap_id id = activeDial_ != kNone ? activeDial_ : ctl_[drag_].id;
+    activeDial_ = kNone;
     drag_ = -1;
     m_.endGesture(id);
 }
@@ -1120,14 +1478,35 @@ uint32_t FonicScreen::paint(tpl::Canvas& c, bool full, sixteen_screen_rect_t* di
     for (uint32_t i = 0; i < kParamCount; ++i)
         now.v[i] = m_.value(i);
     now.page = (int) page_;
-    now.preset = m_.currentPreset();
+    now.preset = choosingB_ ? bPreset_ : m_.currentPreset();
     now.browse = browse_;
     now.cat = bcat_;
     now.top = btop_;
     now.popup = popup_;
     now.bpm = m_.bpm();
+    if (advanced_ && page_ == 3) now.hit = m_.hit();
 
     full = full || ! valid_ || now.browse != shown_.browse || now.popup != shown_.popup;
+    if (advanced_ && !browse_)
+    {
+        if (!full && now.page == shown_.page && now.bpm == shown_.bpm && now.hit == shown_.hit)
+        {
+            bool changed = false;
+            for (const auto id : kPages[page_].params)
+                if (id != kNone && now.v[id] != shown_.v[id]) changed = true;
+            if (page_ == 1 || page_ == 2 || page_ == 3)
+                for (unsigned i = 0; i < VelBody; ++i) changed |= now.v[i] != shown_.v[i];
+            if (!changed) return 0;
+        }
+        c.setClip({0,0,c.width(),c.height()});
+        if (c.width()>780 || c.height()>285)
+            c.fill({0,0,c.width(),c.height()},panel::snow);
+        drawAdvanced(c,now);
+        shown_ = now;
+        valid_ = true;
+        dirty[0] = {0,0,(uint16_t)c.width(),(uint16_t)c.height()};
+        return 1;
+    }
     tpl::Rect painted[kPanels];
     uint32_t count = 0;
     if (full)
@@ -1313,12 +1692,180 @@ void FonicScreen::draw(tpl::Canvas& c, int panel, const View& v)
     }
 }
 
+bool FonicScreen::push()
+{
+    endDrag();
+    takeHostPage();
+    browse_ = choosingB_ = false;
+    popup_ = 0;
+    if (advanced_)
+    {
+        m_.audition(0);
+        advanced_ = false;
+        page_ = returnPage_;
+    }
+    else
+    {
+        returnPage_ = page_ < 6 ? page_ : 0;
+        advanced_ = true;
+        page_ = 8;
+    }
+    valid_ = false;
+    m_.suggestPage(page_);
+    m_.screenChanged();
+    return true;
+}
+
+namespace
+{
+tpl::Rect pageKey(int i) { return {4+129*(i%6),3+30*(i/6),125,27}; }
+tpl::Rect toolKey(int i) { return {4+97*(i%8),219+32*(i/8),93,29}; }
+tpl::Rect dialLock(int i) { return {12+129*i,183,108,29}; }
+constexpr const char* labels[] = {
+    "WAVE","OSC FREQ","MOD SHAPE","MOD AMT","MOD RATE","OSC ATTACK","OSC DECAY",
+    "FILTER MODE","CUTOFF","Q","ENV SHAPE","NOISE ATK","NOISE DEC","STEREO",
+    "MIX","EQ FREQ","EQ GAIN","DRIVE","LEVEL","PAN","VEL OSC","VEL NOISE","VEL MOD",
+    "KEY","SCALE","SNAP OSC","OSC NOTES","SNAP NOISE","NOISE NOTES","OSC ATK","OSC DEC","NOISE ATK","NOISE DEC"
+};
+}
+
+void FonicScreen::drawAdvanced(tpl::Canvas& c,const View& view)
+{
+    using namespace fonic::panel;
+    plate(c,{0,0,780,285});
+    for (int i = 0; i < (int)std::size(kPages); ++i)
+        key(c,pageKey(i),kPages[i].name,(int)page_ == i,true);
+    const auto& x = m_.pair();
+    const auto& page = kPages[page_];
+    bool locked = true;
+    for (clap_id id : page.params)
+        if (id != kNone && !x.locks[id]) locked = false;
+    for (int i = 0; i < 6; ++i)
+    {
+        const auto id = page.params[i];
+        if (id == kNone) continue;
+        const int cx = 66+129*i;
+        center(c,cx,69,id < VelBody ? labels[id] : advanced[id-VelBody].label,ink);
+        const double v = view.v[id];
+        const bool route = id >= VelBody && id <= VelCut;
+        knob(c,{cx-31,route ? 80 : 85,62,62},normOf(kParams[id],v));
+        char text[64];
+        displayText(m_,text,sizeof text,id,v,view.bpm);
+        center(c,cx,route ? 143 : 159,text,blue);
+        if (route)
+        {
+            const float last = view.hit[id - VelBody];
+            char actual[40] = "HIT  --";
+            if (last > 0 && v != 0)
+            {
+                if (id == VelCut) showHz(last,text,sizeof text);
+                else showMs(last,text,sizeof text);
+                std::snprintf(actual,sizeof actual,"HIT  %.20s",text);
+            }
+            center(c,cx,162,actual,ink);
+        }
+        key(c,dialLock(i),x.locks[id] ? "LOCKED" : "LOCK",x.locks[id]);
+    }
+    if (page_ == 8)
+    {
+        inset(c,{400,69,368,143});
+        center(c,584,88,x.hasB ? "EDITING A    /    B STORED" : "EDITING A    /    B EMPTY",snow);
+        center(c,584,119,x.audition == 1 ? "LISTENING TO A" : x.audition == 2 ? "LISTENING TO B" :
+               x.hasB ? "MORPH ACTIVE" : "COPY A OR LOAD A PRESET INTO B",lime);
+        center(c,584,150,"SWAP TO EDIT THE OTHER SOUND",aqua);
+        center(c,584,181,"PUSH SELECTOR TO RETURN",snow);
+    }
+    char pct[16];
+    std::snprintf(pct,sizeof pct,"%d%%",amount_);
+    const char* tools[] = {"COPY A>B","LOAD B","SWAP","HEAR A","HEAR B","CLEAR B","REVERT","BACK",
+        locked ? "FREE PAGE" : "LOCK PAGE",page.params[6] == kNone ? "PRESETS" :
+        x.locks[page.params[6]] ? "SHIFT LOCK" : "LOCK SHIFT",
+        cats_[bcat_].name,"RANDOM","LESS",pct,"MORE","MUTATE"};
+    for (int i=0; i<16; ++i)
+        key(c,toolKey(i),tools[i],(i==0 && x.hasB) || (i==3 && x.audition==1) ||
+            (i==4 && x.audition==2) || (i==6 && m_.canUndo()) || (i==8 && locked) ||
+            (i==9 && page.params[6] != kNone && x.locks[page.params[6]]),i<8);
+}
+
+void FonicScreen::touchAdvanced(int phase, int x, int y)
+{
+    using G = tpl::PluginBase::Gesture;
+    if (phase != SIXTEEN_TOUCH_DOWN)
+    {
+        if (activeDial_ == kNone) return;
+        if (phase == SIXTEEN_TOUCH_MOVE)
+        {
+            const auto& p = kParams[activeDial_];
+            m_.editFromScreen(activeDial_,dragV0_+(dragY0_-y)*(p.max-p.min)/130.0,G::None);
+        }
+        else endDrag();
+        return;
+    }
+    const auto& page = kPages[page_];
+    valid_ = false;
+    m_.screenChanged();
+    for (int i=0; i<(int)std::size(kPages); ++i)
+        if (pageKey(i).contains(x,y)) { selectPage(i); return; }
+    for (int i=0; i<6; ++i)
+    {
+        const auto id = page.params[i];
+        if (id == kNone) continue;
+        if (dialLock(i).contains(x,y)) { m_.lock(tpl::Rows{}.set(id)); return; }
+        if (!tpl::Rect{3+129*i,63,126,116}.contains(x,y)) continue;
+        const auto& p = kParams[id];
+        if (stepped(p) && p.max <= 12)
+            m_.editFromScreen(id,m_.value(id) >= p.max ? p.min : m_.value(id)+1,G::Single);
+        else
+        {
+            activeDial_ = id;
+            dragY0_ = y;
+            dragV0_ = m_.value(id);
+            m_.editFromScreen(id,dragV0_,G::Begin);
+        }
+        return;
+    }
+    const auto& cat = cats_[bcat_];
+    for (int i=0; i<16; ++i)
+    {
+        if (!toolKey(i).contains(x,y)) continue;
+        switch (i)
+        {
+        case 0: m_.capture(); break;
+        case 1: browse_ = choosingB_ = true; bPreset_ = -1; btop_ = 0; break;
+        case 2: m_.swapSides(); break;
+        case 3: case 4: m_.audition(m_.pair().audition == i-2 ? 0 : i-2); break;
+        case 5: m_.discard(); break;
+        case 6: m_.revert(); break;
+        case 7: push(); break;
+        case 8:
+        {
+            tpl::Rows rows;
+            for (auto id : page.params) if (id != kNone) rows[id] = true;
+            m_.lock(rows);
+            break;
+        }
+        case 9:
+            if (page.params[6] != kNone) m_.lock(tpl::Rows{}.set(page.params[6]));
+            else { browse_ = true; btop_ = 0; }
+            break;
+        case 10: bcat_ = (bcat_+1)%ncat_; btop_ = 0; break;
+        case 11: m_.vary(cat.start,cat.count,100,true); break;
+        case 12: amount_ = std::max(0,amount_-5); break;
+        case 13: amount_ = 25; break;
+        case 14: amount_ = std::min(100,amount_+5); break;
+        case 15: m_.vary(cat.start,cat.count,amount_,false); break;
+        }
+        return;
+    }
+}
+
 void FonicScreen::drawBrowse(tpl::Canvas& c, const View& v)
 {
     using namespace fonic::panel;
     plate(c,rect_[kBrowse]);
     logo(c,10,8);
-    c.title(105,14,"PRESETS",blue);
+    c.title(105,14,choosingB_ ? "LOAD B" : "PRESETS",blue);
+    if (!choosingB_) key(c,{532,6,128,26},"ADVANCED",true);
     key(c,closeRect(),"CLOSE",false,true);
     for (int i=0; i<ncat_; ++i)
         key(c,catRect(i,ncat_),cats_[i].name,i==v.cat,true);
@@ -1469,9 +2016,11 @@ bool FonicScreen::touchBrowse(int32_t phase, int32_t x, int32_t y)
     if (phase != SIXTEEN_TOUCH_DOWN)
         return true; // the browser works on taps; the rest of the gesture is ours too
     const Cat& cat = cats_[bcat_];
+    if (!choosingB_ && tpl::Rect{532,6,128,26}.contains(x,y)) return push();
     if (closeRect().contains((int) x, (int) y))
     {
-        browse_ = false;
+        browse_ = choosingB_ = false;
+        valid_ = false;
         m_.screenChanged();
         return true;
     }
@@ -1490,7 +2039,11 @@ bool FonicScreen::touchBrowse(int32_t phase, int32_t x, int32_t y)
     else
         for (int k = 0; k < kBrowseRows; ++k)
             if (rowRect(k).contains((int) x, (int) y) && btop_ + k < cat.count)
-                m_.loadPreset(kPresets[cat.start + btop_ + k].key);
+            {
+                int row = cat.start + btop_ + k;
+                if (choosingB_) { m_.capture(row); bPreset_ = row; }
+                else m_.loadPreset(kPresets[row].key);
+            }
     m_.screenChanged();
     return true;
 }
@@ -1511,6 +2064,11 @@ bool FonicScreen::touch(int32_t phase, int32_t x, int32_t y)
     }
     if (browse_)
         return touchBrowse(phase, x, y);
+    if (advanced_)
+    {
+        touchAdvanced(phase,x,y);
+        return true;
+    }
     if (phase == SIXTEEN_TOUCH_DOWN)
     {
         int section = -1;
@@ -1603,7 +2161,7 @@ bool FonicScreen::selectorTurn(int32_t delta)
     if (browse_)
     {
         const auto& cat = cats_[bcat_];
-        const int current = m_.currentPreset();
+        const int current = choosingB_ ? bPreset_ : m_.currentPreset();
         int idx = current;
         if (idx < cat.start || idx >= cat.start + cat.count) // the first detent lands on the first row in view
             idx = cat.start + btop_ + delta - (delta > 0 ? 1 : -1);
@@ -1614,7 +2172,15 @@ bool FonicScreen::selectorTurn(int32_t delta)
         m_.screenChanged();
         if (idx == current)
             return true; // at either end: loading it again would undo the edits made since
-        m_.loadPreset(kPresets[idx].key);
+        if (choosingB_) { m_.capture(idx); bPreset_ = idx; }
+        else m_.loadPreset(kPresets[idx].key);
+        return true;
+    }
+    if (advanced_)
+    {
+        endDrag();
+        selectPage(std::clamp((int)page_+delta,0,(int)std::size(kPages)-1));
+        m_.screenChanged();
         return true;
     }
     const int from = std::min((int) page_, delta < 0 ? kSections : kSections - 1); // the snap pages follow the last section
@@ -1653,6 +2219,7 @@ uint32_t render2(const void* p, const sixteen_screen_surface_t* s, bool full, si
     return screenOf(p).paint(c, full, dirty, max);
 }
 bool touch2(const void* p, int32_t phase, int32_t x, int32_t y) { return screenOf(p).touch(phase, x, y); }
+bool push2(const void* p) { return screenOf(p).push(); }
 bool turn2(const void* p, int32_t delta) { return screenOf(p).selectorTurn(delta); }
 
 // Version 1: a fixed 780 x 285 canvas at the host's frame rate; the same painting with the dirty list thrown away.
@@ -1675,11 +2242,11 @@ const sixteen_plugin_screen_t FonicScreen::kVersion2 = {sizeof(sixteen_plugin_sc
                                                         render2,
                                                         touch2,
                                                         turn2,
-                                                        nullptr}; // the selector's push does nothing here
+                                                        push2};
 
 // knobs is null: a version 1 host pages through the parameters six at a time in their order, which the
 // remote-controls pages already arrange (SPEC 6).
-const sixteen_plugin_screen_v1_t FonicScreen::kVersion1 = {open1, close2, render1, touch2, turn2, nullptr, nullptr};
+const sixteen_plugin_screen_v1_t FonicScreen::kVersion1 = {open1, close2, render1, touch2, turn2, push2, nullptr};
 
 } // namespace
 
