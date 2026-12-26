@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 extern "C" const clap_plugin_entry_t clap_entry;
@@ -27,6 +28,7 @@ struct Fonic
     clap_host_t host{CLAP_VERSION_INIT, this, "host", "test", "", "0", extension, nothing, nothing, [](const clap_host_t* h) { static_cast<Fonic*>(h->host_data)->callback = true; }};
     bool callback = false;                  // the plug-in asked for on_main_thread
     clap_param_rescan_flags rescans = 0;    // what it asked the host to read again
+    int asked = 0, times = 0;               // how many times, and up to the last settle()
     const clap_plugin_t* p;
     const clap_plugin_params_t* params;
     const clap_plugin_state_t* states;
@@ -43,7 +45,7 @@ struct Fonic
     static const void* extension(const clap_host_t*, const char* id)
     {
         static const clap_host_remote_controls_t pages = {nothing, [](const clap_host_t* h, clap_id page) { static_cast<Fonic*>(h->host_data)->page = page; }};
-        static const clap_host_params_t values = {[](const clap_host_t* h, clap_param_rescan_flags flags) { static_cast<Fonic*>(h->host_data)->rescans |= flags; },
+        static const clap_host_params_t values = {[](const clap_host_t* h, clap_param_rescan_flags flags) { static_cast<Fonic*>(h->host_data)->rescans |= flags; ++static_cast<Fonic*>(h->host_data)->asked; },
                                                   [](const clap_host_t*, clap_id, clap_param_clear_flags) {}, nothing};
         if (! std::strcmp(id, CLAP_EXT_PARAMS)) return &values;
         return std::strcmp(id, CLAP_EXT_REMOTE_CONTROLS) ? nullptr : &pages;
@@ -112,16 +114,20 @@ struct Fonic
         in.push_back(e);
         run();
     }
-    // The host's next idle moment: what the plug-in wants read again.
-    clap_param_rescan_flags idle()
+    // A block and two idle moments of the host: what the plug-in wanted read again since the last call, and in asked
+    // how many times. A host may read every parameter each time, so once for each change is enough.
+    clap_param_rescan_flags settle()
     {
-        rescans = 0;
-        if (callback)
+        for (int i = 0; i < 2; ++i)
         {
-            callback = false;
-            p->on_main_thread(p);
+            if (std::exchange(callback, false))
+                p->on_main_thread(p);
+            run();
         }
-        return rescans;
+        if (std::exchange(callback, false))
+            p->on_main_thread(p);
+        times = std::exchange(asked, 0);
+        return std::exchange(rescans, 0);
     }
     double value(clap_id id) const
     {
@@ -250,32 +256,49 @@ void valueText()
 
 void changedTexts()
 {
-    // The shape decides how Amount and Rate read, so the host has to ask for their texts again.
+    // The shape decides how Amount and Rate read, so the host has to ask for their texts again: once for each change.
+    constexpr clap_param_rescan_flags values = CLAP_PARAM_RESCAN_VALUES, texts = CLAP_PARAM_RESCAN_TEXT;
     Fonic f;
-    f.idle();
+    f.settle();
+    const auto expect = [&f](clap_param_rescan_flags wanted, const char* after) {
+        const auto got = f.settle();
+        CHECK(got == wanted && f.times == (wanted ? 1 : 0), "%s: asked %d times, for %u", after, f.times, (unsigned) got);
+    };
     f.set(kModAmount, 0.6);
-    CHECK(! (f.idle() & CLAP_PARAM_RESCAN_TEXT), "another control leaves the texts alone");
+    expect(0, "another control");
     f.set(kModShape, 1);
-    CHECK(f.idle() & CLAP_PARAM_RESCAN_TEXT, "a shape from the host");
-    CHECK(! f.idle(), "once is enough");
-    f.preset("bass-drum/ac-bd-china");
-    CHECK(f.idle() & CLAP_PARAM_RESCAN_TEXT, "a preset");
-    const auto state = f.save();
-    f.run();
-    f.idle();
-    f.load(state);
-    CHECK(f.idle() & CLAP_PARAM_RESCAN_TEXT, "a state");
-    f.run();
-    f.idle();
-    int found = 0; // the shape buttons, without a block in between
+    expect(texts, "a shape from the host");
+    f.set(kModShape, 1);
+    expect(0, "the same shape again");
+    const auto sine = f.save();
+
+    const char* decaying = "bass-drum/ac-bd-back";
+    f.preset(decaying);
+    CHECK(f.value(kModShape) == 0, "%s is no longer Decaying", decaying);
+    expect(values | texts, "a preset with another shape");
+    f.preset(decaying);
+    expect(values, "a preset with the same shape");
+
+    f.set(kModShape, 0);
+    f.settle();
+    f.load(sine);
+    expect(texts, "a state with another shape");
+    f.load(sine);
+    expect(0, "a state with the same shape");
+
+    int found = 0; // the shape buttons
     for (int y = 140; y < 240 && ! found; y += 5)
         for (int x = 200; x < 440 && ! found; x += 10)
         {
             const double before = f.value(kModShape);
             f.tap(x, y);
-            if (f.value(kModShape) != before) found = 1 + bool(f.idle() & CLAP_PARAM_RESCAN_TEXT);
+            if (f.value(kModShape) != before) found = 1;
+            else f.settle();
         }
-    CHECK(found == 2, "a shape from the screen: %d", found);
+    CHECK(found, "no shape button on the screen");
+    if (std::exchange(f.callback, false)) f.p->on_main_thread(f.p);
+    CHECK(f.rescans & texts, "a shape from the screen waits for no block");
+    expect(texts, "a shape from the screen");
 }
 
 void presetName()

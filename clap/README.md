@@ -49,7 +49,7 @@ The release ZIP, `build-unit/Fonic-<version>-SP-16.zip`, takes its version from 
 
     docker run --rm -v "%CD%":/repo -w /repo/clap sp16plugins-toolchain cmake --build build-unit --target sp16-zip
 
-## Fixes after 0.1.16 (not released yet)
+## Fixes and lower cost in 0.1.17
 
 - Pan, Mix, Waveform, EQ Freq, EQ Gain, Filter Mode, Filter Freq, Filter Q and light Distort glide during a hit
   instead of stepping every 32 samples. A settled sound and the 430 presets are bit-identical to 0.1.16.
@@ -60,8 +60,9 @@ The release ZIP, `build-unit/Fonic-<version>-SP-16.zip`, takes its version from 
 - A project keeps the name of an edited preset, in one extra state record that older versions skip.
 - A full queue of screen edits always keeps room for the END of a drag. When the host refuses an edit and sets the
   same control itself, its value wins and the older edits are dropped.
-- Every text a parameter shows can be typed back, and Mod Rate reads "Hold" at zero for all three shapes. In the
-  snap menu, the first degree tapped while snap is off turns it on with that degree in.
+- Every text a parameter shows can be typed back, and Mod Rate reads "Hold" at zero for all three shapes. A new Mod
+  Shape makes the host read the texts of Mod Amount and Mod Rate again, once for each change. In the snap menu, the
+  first degree tapped while snap is off turns it on with that degree in.
 - The big knob uses its whole turn, stops at the ends without loading a preset again, and leaves a Snap page for the
   last section.
 - Long scale names no longer run into their label, and Level no longer reads "-0.0 dB".
@@ -264,5 +265,5 @@ long enough spans with both channels active, round-to-nearest and flush-to-zero.
 the scalar and vector paths on ARM using one-frame renders as the reference.
 
 The contents of the release ZIP, `Fonic.clap` and the `Fonic` folder, are dragged into the stick's `Plugins` folder.
-`release-docs/` is the documentation payload, in `Fonic/docs/` there. The ZIP of 0.1.16 still has the older layout, with a
-`Plugins` and a `PluginDocs` folder.
+`release-docs/` is the documentation payload, in `Fonic/docs/` there. The ZIPs up to 0.1.16 have the older
+layout, with a `Plugins` and a `PluginDocs` folder.

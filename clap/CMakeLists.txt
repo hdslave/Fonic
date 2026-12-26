@@ -7,7 +7,7 @@
 #   Its ZIP:  cmake --build clap/build-unit --target sp16-zip
 #   Smoke test (desktop): ctest --test-dir clap/build -C Release
 cmake_minimum_required(VERSION 3.16)
-project(fonic_clap VERSION 0.1.16 LANGUAGES C CXX)
+project(fonic_clap VERSION 0.1.17 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

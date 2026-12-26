@@ -1,4 +1,4 @@
-Fonic 0.1.16
+Fonic 0.1.17
 ============
 
 A CLAP drum instrument for the SP-16: a Microtonic-style drum voice with a sine/triangle/saw oscillator, pitched
@@ -6,6 +6,28 @@ sweep or random pitch modulation, a noise source through a resonant filter, dist
 note retriggers it; key 60 (middle C) plays the pitch set on OSC Freq.
 
 Fonic was called Minitonic before.
+
+Smoother controls and less work in 0.1.17
+-----------------------------------------
+
+Turning Pan, Mix, Waveform, EQ Freq, EQ Gain, Filter Mode, Filter Freq,
+Filter Q or a light Distort during a hit now glides instead of stepping.
+
+- Pitch modulation keeps its limits from the first sample of a hit. Mod
+  Amount and Mod Rate show the values that you hear.
+- An edited preset keeps its name in the project.
+- A preset loaded while a finger is on the screen keeps all its values.
+- The big knob uses its whole turn and stops at the ends of the list.
+- With SNAP off, the first degree you tap turns it on with that degree.
+- Long scale names no longer run into their label.
+- A Level just above zero no longer breaks the sound.
+
+A held sound takes about 39% fewer processor instructions than in
+0.1.16, and the heaviest moments 17 to 43% fewer. This was counted in an
+emulator, not timed on an SP-16.
+
+The 430 presets sound the same as in 0.1.16. Saved projects keep their
+settings.
 
 Encoder order and names in 0.1.16
 ---------------------------------

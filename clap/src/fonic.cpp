@@ -301,7 +301,7 @@ const char* const kFeatures[] = {CLAP_PLUGIN_FEATURE_INSTRUMENT, CLAP_PLUGIN_FEA
 // The id never changes once released: projects store it (SPEC 1, Format and binary). The vendor credits the author
 // of the plug-in Fonic was forked from.
 const clap_plugin_descriptor_t kDescriptor = {CLAP_VERSION_INIT, "io.github.minitonic.minitonic", "Fonic",
-                                              "hdslave x nicokaniak", "", "", "", "0.1.16",
+                                              "hdslave x nicokaniak", "", "", "", "0.1.17",
                                               "Microtonic-style drum voice: oscillator, noise, distortion, EQ",
                                               kFeatures};
 
@@ -461,9 +461,17 @@ class Fonic final : public tpl::PluginBase
     int currentPreset() const { return preset_; }
     double bpm() const { return bpm_.load(std::memory_order_relaxed); }
 
-    // Amount and Rate read differently for each shape (valueText): a host that keeps texts has to ask again. Any thread.
+    // Amount and Rate read differently for each shape (valueText): a host that keeps texts has to ask again. Tell it
+    // once for each new shape, because a host may read every parameter again each time. Any thread.
+    bool newShape()
+    {
+        const int shape = (int) value(kPitchModShape);
+        return textShape_.exchange(shape, std::memory_order_acq_rel) != shape;
+    }
     void textsChanged()
     {
+        if (! newShape())
+            return;
         textsChanged_.store(true, std::memory_order_release);
         if (host_->request_callback)
             host_->request_callback(host_);
@@ -483,7 +491,7 @@ class Fonic final : public tpl::PluginBase
                 setAllFromMain(vals);
                 preset_ = (int) i;
                 if (hostParams_)
-                    hostParams_->rescan(host_, CLAP_PARAM_RESCAN_VALUES); // the values changed: let the host re-read them
+                    hostParams_->rescan(host_, CLAP_PARAM_RESCAN_VALUES | (newShape() ? CLAP_PARAM_RESCAN_TEXT : 0));
                 if (hostPresetLoad_)
                     hostPresetLoad_->loaded(host_, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, key);
                 return true;
@@ -494,11 +502,7 @@ class Fonic final : public tpl::PluginBase
     }
 
   protected:
-    void onReplaceAll() override
-    {
-        screen_.cancelDrag();
-        textsChanged();
-    }
+    void onReplaceAll() override { screen_.cancelDrag(); }
 
     void onMainThread() override
     {
@@ -522,6 +526,7 @@ class Fonic final : public tpl::PluginBase
                 preset_ = (int) i;
                 break;
             }
+        textsChanged();
     }
 
     bool onActivate(double sampleRate) override
@@ -836,6 +841,7 @@ class Fonic final : public tpl::PluginBase
     FonicScreen screen_;
     int preset_ = -1; // the bundled preset loaded last, for the screen
     std::atomic<bool> textsChanged_{false};
+    std::atomic<int> textShape_{0}; // the shape the host was last told about; a new instance has the default, Decaying
     std::atomic<double> bpm_{120.0}; // the host transport's tempo; snapTime's reference
     DrumVoice voice_;
     bool dirty_ = true;
