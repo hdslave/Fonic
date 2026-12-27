@@ -379,7 +379,7 @@ const char* const kFeatures[] = {CLAP_PLUGIN_FEATURE_INSTRUMENT, CLAP_PLUGIN_FEA
 // The id never changes once released: projects store it (SPEC 1, Format and binary). The vendor credits the author
 // of the plug-in Fonic was forked from.
 const clap_plugin_descriptor_t kDescriptor = {CLAP_VERSION_INIT, "io.github.minitonic.minitonic", "Fonic",
-                                              "hdslave x nicokaniak", "", "", "", "0.2.0",
+                                              "hdslave x nicokaniak", "", "", "", "0.2.1",
                                               "Microtonic-style drum voice: oscillator, noise, distortion, EQ",
                                               kFeatures};
 

@@ -1,4 +1,4 @@
-Fonic 0.2.0 for the SP-16
+Fonic 0.2.1 for the SP-16
 =========================
 
 A CLAP drum instrument for the SP-16: a Microtonic-style drum voice with a sine/triangle/saw oscillator, pitched

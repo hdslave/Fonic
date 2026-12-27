@@ -13,6 +13,8 @@ CLAP 1.2 instrument following the [sp16plugins](https://github.com/hdslave/sp16p
 
 ## SP-16 screen
 
+Version 0.2.1 adds antialiased lettering and two skins. The controls, saved sounds and 462 factory presets are unchanged from 0.2.0.
+
 ![Fonic SP-16 in Classic](screen.png)
 
 Fonic starts in **Classic** on a new stick. Tap **Presets** or the current preset name, choose **Classic**

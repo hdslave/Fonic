@@ -9,7 +9,9 @@ Both are independent implementations and are not affiliated with Sonic Charge.
 
 Push the selector on the SP-16 or choose **Presets → Advanced** for the [extra controls](clap/README.md#advanced-controls). On desktop, click **Advanced**. Both editions share velocity and filter envelopes, gated playback, expression, morphing, attack shaping, a second oscillator and FM. Save a copy before using advanced settings in projects that also need to open in older versions.
 
-New in the SP-16 build 0.2.0 and the matching desktop source, the [Flux bank and pad guide](Presets/Flux.md) covers 32 new factory sounds. Select **Presets → Flux** on the SP-16 or load the [desktop patches](Presets/Flux%20Patches) in a VST3 host. Try 24 Crowd Clap with Morph or 29 Fold Bass with overlapping notes and pressure.
+**Fonic 0.2.1 for SP-16** adds smoother lettering and a [choice of panel skins](clap/README.md#sp-16-screen). Tap **Presets** or the preset name, then choose **Classic** or **Desktop**. Fonic remembers the choice on the stick across tracks, projects and restarts.
+
+The [Flux bank and pad guide](Presets/Flux.md) covers 32 new factory sounds. Select **Presets → Flux** on the SP-16 or load the [desktop patches](Presets/Flux%20Patches) in a VST3 host. Try 24 Crowd Clap with Morph or 29 Fold Bass with overlapping notes and pressure.
 
 ## Build the SP-16 CLAP plug-in
 
