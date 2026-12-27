@@ -6,6 +6,7 @@
 #include <sixteen/screen-v1.h>
 #include "Morph.h"
 #include "presets.h"
+#include "canvas.h"
 
 #include <algorithm>
 #include <cmath>
@@ -15,6 +16,12 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+#ifndef _WIN32
+#include <limits.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 extern "C" const clap_plugin_entry_t clap_entry;
 
@@ -677,10 +684,155 @@ void performance()
     CHECK(p.pitchModShape==0 && p.oscDecayMs==71,"endpoint A");
 }
 
-void longNames()
+void panelText()
+{
+    using tpl::Canvas;
+    using tpl::Font;
+    constexpr uint32_t paper = 0xffffffff, ink = 0xff000000;
+    for (auto face : {Font::Small, Font::Body, Font::Title, Font::ClassicTitle})
+    {
+        CHECK(Canvas::textWidth("111.1",face) == Canvas::textWidth("808.8",face), "digits move while turning");
+        CHECK(Canvas::textWidth("iii",face) < Canvas::textWidth("WWW",face), "letter spacing");
+        std::vector<uint32_t> pixels(64*26, paper);
+        Canvas c(pixels.data(),60,26,64);
+        const tpl::Rect clip{3,4,45,13};
+        c.setClip(clip);
+        c.text(0,2,"Velocity 20.00 kHz",ink,face);
+        int partial = 0;
+        for (int y=0; y<26; ++y)
+            for (int x=0; x<64; ++x)
+            {
+                const auto pixel = pixels[y*64+x];
+                if (!clip.contains(x,y)) CHECK(pixel == paper,"text outside clip at %d,%d",x,y);
+                else if (pixel != paper && pixel != ink) ++partial;
+            }
+        CHECK(partial > 0, "letter edges have no intermediate coverage");
+    }
+    CHECK(Canvas::textWidth("999.9 ms") <= 50, "adjacent envelope times need a gap");
+    CHECK(Canvas::textWidth("velocity",Font::Title) <= 74, "velocity title must fit with its arrow");
+}
+
+void skins()
+{
+    Fonic f;
+    f.tap(320, 270);
+    const auto sound = f.save();
+    const auto classic = f.look(0, 0, 780, 285);
+    const auto page = f.page;
+    f.tap(120, 16);
+    f.tap(750, 234); // Scroll without loading a preset.
+    const auto list = f.look(0, 36, 780, 249);
+    f.tap(385, 18);
+    CHECK(f.look(0, 36, 780, 249) == list, "Classic is already selected");
+    f.tap(470, 18);
+    CHECK(f.look(0, 36, 780, 249) != list, "switch repaints the open menu");
+    f.tap(385, 18);
+    CHECK(f.look(0, 36, 780, 249) == list, "switch back keeps the bank position");
+    f.tap(470, 18);
+    f.tap(700, 15);
+    const auto desktop = f.look(0, 0, 780, 285);
+    CHECK(desktop != classic && f.look(0, 36, 780, 249) != list, "Desktop panel after Close");
+    CHECK(f.save() == sound && f.page == page, "skin leaves sound and encoders alone");
+    f.screen->on_close(f.p);
+    f.screen->on_open(f.p, 780, 285);
+    CHECK(f.look(0, 0, 780, 285) == desktop, "reopening keeps the skin");
+    Fonic other;
+    other.tap(320, 270);
+    CHECK(other.look(0, 0, 780, 285) == desktop, "new instance remembers Desktop");
+    f.preset("bass-drum/ac-bd-china");
+    other.preset("bass-drum/ac-bd-china");
+    CHECK(f.name() == other.name(), "loading a preset keeps the skin");
+    f.tap(120, 16);
+    f.tap(385, 18);
+    f.tap(700, 15);
+    CHECK(f.name() != other.name(), "a second open editor keeps its current appearance");
+    other.screen->on_close(other.p);
+    other.screen->on_open(other.p, 780, 285);
+    CHECK(f.look(0, 0, 780, 285) == other.look(0, 0, 780, 285), "reopened editor picks up Classic");
+    CHECK(f.save() == other.save(), "skin choice stays out of preset data");
+}
+
+#ifndef _WIN32
+// A disposable stick inside the test build. Exercise matched CLAP entry pairs, including
+// a full unload/reload, so an in-memory cache cannot pass the persistence check by itself.
+void skinOnDisk()
+{
+    char cwd[PATH_MAX], dir[] = "fonic-skin-XXXXXX";
+    if (!getcwd(cwd, sizeof cwd) || !mkdtemp(dir))
+    {
+        CHECK(false, "create skin test directory");
+        return;
+    }
+    const std::string root = std::string(cwd) + "/" + dir;
+    const std::string plugins = root + "/Plugins", file = plugins + "/.fonic-skin";
+    const std::string binary = plugins + "/Drums/Fonic.clap";
+    const std::string offline = root + "/offline";
+    CHECK(mkdir(plugins.c_str(),0700) == 0, "create Plugins directory");
+    const auto start = [&] { CHECK(clap_entry.init(binary.c_str()), "initialize from stick"); };
+    std::vector<uint32_t> classic, desktop;
+    start();
+    start();
+    clap_entry.deinit();
+    {
+        Fonic f;
+        classic = f.name();
+        f.tap(120,16);
+        f.tap(385,18);
+        CHECK(access(file.c_str(),F_OK) != 0, "first open and tapping default write nothing");
+        f.tap(470,18);
+        f.tap(700,15);
+        desktop = f.name();
+        CHECK(desktop != classic && access(file.c_str(),F_OK) == 0, "Desktop saved on selection");
+    }
+    clap_entry.deinit();
+    start();
+    {
+        Fonic f;
+        CHECK(f.name() == desktop, "Desktop survives a fresh library load");
+        f.tap(120,16);
+        CHECK(std::rename(plugins.c_str(),offline.c_str()) == 0, "simulate unavailable stick");
+        f.tap(385,18);
+        const auto warning = f.look(180,6,128,26);
+        CHECK(std::rename(offline.c_str(),plugins.c_str()) == 0, "restore test stick");
+        f.tap(385,18);
+        CHECK(f.look(180,6,128,26) != warning, "successful retry clears the warning");
+        f.tap(700,15);
+        CHECK(f.name() == classic, "retry keeps the requested skin");
+    }
+    clap_entry.deinit();
+    start();
+    {
+        Fonic f;
+        CHECK(f.name() == classic, "Classic survives a fresh library load");
+    }
+    clap_entry.deinit();
+    if (auto* fp = std::fopen(file.c_str(), "wb"))
+    {
+        std::fputs("desktop\ninvalid",fp);
+        std::fclose(fp);
+    }
+    else CHECK(false, "make malformed preference");
+    start();
+    {
+        Fonic f;
+        CHECK(f.name() == classic, "malformed preference defaults to Classic");
+    }
+    clap_entry.deinit();
+    CHECK(unlink(file.c_str()) == 0 && rmdir(plugins.c_str()) == 0 && rmdir(dir) == 0,
+          "clean preference directory without any stray files");
+}
+#endif
+
+void longNames(bool desktop)
 {
     // The longest key and scale stand clear of their field's label: letters are at most three columns apart.
     Fonic f;
+    if (desktop)
+    {
+        f.tap(120, 16);
+        f.tap(470, 18);
+        f.tap(700, 15);
+    }
     f.set(kKey, 1);
     f.set(kScale, 4);
     CHECK(f.text(kKey, 1) == "C#" && f.text(kScale, 4) == "Mixolydian", "the longest names have moved");
@@ -721,10 +873,16 @@ int main()
     gestures();
     snapMenu();
     litPage();
-    longNames();
+    panelText();
+    skins();
+    longNames(false);
+    longNames(true);
     legacyScreen();
     performance();
     clap_entry.deinit();
+#ifndef _WIN32
+    skinOnDisk();
+#endif
     std::printf(failures ? "host test FAILED (%d)\n" : "host test passed\n", failures);
     return failures ? 1 : 0;
 }

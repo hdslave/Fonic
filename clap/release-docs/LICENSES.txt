@@ -82,3 +82,9 @@ sp16plugins notice of section 1 (keep that notice if you replace section 1 with 
 The plug-ins link the GNU C++ library (libstdc++) and libgcc into the .clap. Both are under the GPL version 3 with the
 GCC Runtime Library Exception, which lets a program compiled with GCC in the ordinary way (an "Eligible Compilation
 Process") be distributed under terms of its author's choice, with these libraries linked in.
+
+5. SP-16 screen lettering
+-------------------------
+Barlow SemiBold and Barlow Condensed Bold Italic
+Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow).
+The embedded glyphs use the SIL Open Font License 1.1. See OFL-barlow.txt.

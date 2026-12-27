@@ -19,12 +19,17 @@ struct Rect
     Rect unite(const Rect& o) const;
 };
 
+enum class Font { Small, Body, Title, ClassicTitle };
+enum class Skin { Classic, Desktop };
+
 class Canvas
 {
   public:
     Canvas(uint32_t* pixels, int width, int height, int stride);
     int width() const { return w_; }
     int height() const { return h_; }
+    void setSkin(Skin skin) { skin_ = skin; }
+    bool classic() const { return skin_ == Skin::Classic; }
     void setClip(const Rect& r) { clip_ = r.intersect({0, 0, w_, h_}); }
 
     // Alpha blend into an opaque host surface, respecting the current dirty panel.
@@ -38,19 +43,18 @@ class Canvas
         const auto g = ((dst & 0xff00) * a + (color & 0xff00) * opacity) >> 8;
         dst = 0xff000000 | (rb & 0xff00ff) | (g & 0xff00);
     }
-    void title(int x, int y, const char* label, uint32_t color);
     void fill(const Rect& r, uint32_t argb);
     void outline(const Rect& r, uint32_t argb, int thickness = 2);
-    void line(int x0, int y0, int x1, int y1, uint32_t argb, int thickness = 2);
-    void disc(int cx, int cy, int radius, uint32_t argb);
-    // Text in the template's own 5 x 7 pixel font, each font pixel drawn as scale x scale. Returns the x after it.
-    int text(int x, int y, const char* s, int scale, uint32_t argb);
-    static int textHeight(int scale) { return 7 * scale; }
+    // y is the cap line. Masks are baked at the panel's native resolution.
+    void text(int x, int y, const char* s, uint32_t color, Font face = Font::Small);
+    static int textWidth(const char* s, Font face = Font::Small);
+    static int textHeight(Font face);
 
   private:
     uint32_t* px_;
     int w_, h_, stride_;
     Rect clip_;
+    Skin skin_ = Skin::Classic;
 };
 
 } // namespace tpl

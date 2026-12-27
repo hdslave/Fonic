@@ -3,6 +3,7 @@
 // The .clap file's one exported symbol, clap_entry (SPEC 1, Format and binary): hands out the plug-in factory.
 #include "fonic.h"
 #include "presets.h"
+#include "skin_preference.h"
 
 #include <cstring>
 
@@ -15,7 +16,7 @@ const clap_plugin_descriptor_t* pluginDescriptor(const clap_plugin_factory_t*, u
     return index == 0 ? &fonic::kDescriptor : nullptr;
 }
 
-// Instances keep all their state in their own object: hosts may make many, keep some never activated, destroy any.
+// Each instance owns its sound and controls. Only the screen appearance is shared.
 const clap_plugin_t* createPlugin(const clap_plugin_factory_t*, const clap_host_t* host, const char* id)
 {
     if (! host || ! id || ! clap_version_is_compatible(host->clap_version) || std::strcmp(id, fonic::kDescriptor.id))
@@ -25,8 +26,12 @@ const clap_plugin_t* createPlugin(const clap_plugin_factory_t*, const clap_host_
 
 const clap_plugin_factory_t kPluginFactory = {pluginCount, pluginDescriptor, createPlugin};
 
-bool entryInit(const char*) { return true; }
-void entryDeinit() {}
+bool entryInit(const char* path)
+{
+    fonic::appearance::init(path);
+    return true;
+}
+void entryDeinit() { fonic::appearance::deinit(); }
 
 const void* entryFactory(const char* id)
 {

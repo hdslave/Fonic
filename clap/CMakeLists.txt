@@ -18,7 +18,7 @@ endif()
 
 include(cmake/sp16plugins.cmake)
 
-set(FONIC_SOURCES src/entry.cpp src/plugin_base.cpp src/fonic.cpp src/presets.cpp src/canvas.cpp src/panel.cpp)
+set(FONIC_SOURCES src/entry.cpp src/plugin_base.cpp src/fonic.cpp src/presets.cpp src/canvas.cpp src/panel.cpp src/skin_preference.cpp)
 
 # The .clap file's name may be stored by projects (SPEC 1.5): keep it in every release. 0.1.16 took the public name; the
 # file was minitonic.clap before. The plug-in's id did not change.

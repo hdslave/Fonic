@@ -12,6 +12,7 @@
 #include "plugin_base.h"
 #include "canvas.h"
 #include "panel.h"
+#include "skin_preference.h"
 #include "presets.h"
 
 #include "DrumVoice.h"
@@ -481,6 +482,7 @@ class FonicScreen
     int nctl_ = 0;
     Cat cats_[kMaxCats];
     int ncat_ = 0, bcat_ = 0, btop_ = 0;
+    appearance::Preference appearance_;
     View shown_{};
     bool valid_ = false; // false: the canvas holds nothing of ours yet
     bool browse_ = false, advanced_ = false, choosingB_ = false;
@@ -1258,6 +1260,7 @@ tpl::Rect grow(const tpl::Rect& r, int dx, int dy) { return {r.x - dx, r.y - dy,
 
 // The preset browser's geometry (a canvas of 780 x 285).
 constexpr int kBrowseRows = 10, kBrowseRowH = 24, kBrowseTop = 40;
+constexpr tpl::Rect classicKey{346,6,82,26}, desktopKey{432,6,92,26}, advancedKey{532,6,128,26};
 tpl::Rect closeRect() { return {668, 6, 106, 26}; }
 tpl::Rect catRect(int i, int n)
 {
@@ -1319,50 +1322,50 @@ void FonicScreen::layout()
 
     {
         presetBtn_ = {88, 5, 104, 22};
-        add(kSnapKey, kDropdown, {9, 34, 60, 21}, "KEY", kColOut, 1);
-        add(kSnapMode, kDropdown, {71, 34, 120, 21}, "SCALE", kColOut, 2);
-        add(kMix, kHSlider, {12, 74, 175, 16}, "MIX", kColOut);
-        add(kEqFreq, kHSlider, {12, 106, 175, 16}, "EQ FREQ", kColOut);
-        knobAt(kDistort, 51, 154, 17, "DISTORT", kColOut);
-        knobAt(kEqGain, 148, 154, 17, "EQ GAIN", kColOut);
-        knobAt(kLevel, 51, 217, 17, "LEVEL", kColOut);
-        knobAt(kPan, 148, 217, 17, "PAN", kColOut);
+        add(kSnapKey, kDropdown, {9, 34, 60, 21}, "key", kColOut, 1);
+        add(kSnapMode, kDropdown, {71, 34, 120, 21}, "scale", kColOut, 2);
+        add(kMix, kHSlider, {12, 74, 175, 16}, "mix", kColOut);
+        add(kEqFreq, kHSlider, {12, 106, 175, 16}, "eq freq", kColOut);
+        knobAt(kDistort, 51, 154, 17, "distort", kColOut);
+        knobAt(kEqGain, 148, 154, 17, "eq gain", kColOut);
+        knobAt(kLevel, 51, 217, 17, "level", kColOut);
+        knobAt(kPan, 148, 217, 17, "pan", kColOut);
     }
     {
         const tpl::Rect s = rect_[kColOsc];
-        knobAt(kOscWave, s.x + 123, 42, 20, "WAVEFORM", kColOsc);
-        add(kOscFreq, kHSlider, {s.x + 14, 87, s.w - 28, 16}, "OSC FREQ", kColOsc);
-        add(kSnapOsc, kDropdown, {s.x + 11, 121, 124, 20}, "SNAP", kColOsc, 3);
-        add(kPitchModShape, kButton, {s.x + 11, 155, 60, 22}, "DECAY", kColOsc, 0);
-        add(kPitchModShape, kButton, {s.x + 11, 180, 60, 22}, "SINE", kColOsc, 1);
-        add(kPitchModShape, kButton, {s.x + 11, 205, 60, 22}, "RANDOM", kColOsc, 2);
-        knobAt(kPitchModAmt, s.x + 105, 164, 16, "AMOUNT", kColOsc);
-        knobAt(kPitchModRate, s.x + 105, 222, 16, "RATE", kColOsc);
-        add(kSnapOscAtk, kToggle, {s.x + 146, 123, 36, 19}, "SYNC", kColOsc);
-        add(kSnapOscDec, kToggle, {s.x + 196, 123, 36, 19}, "SYNC", kColOsc);
-        add(kOscAttack, kVSlider, {s.x + 156, 151, 16, 79}, "ATTACK", kColOsc);
-        add(kOscDecay, kVSlider, {s.x + 206, 151, 16, 79}, "DECAY", kColOsc);
+        knobAt(kOscWave, s.x + 123, 42, 20, "waveform", kColOsc);
+        add(kOscFreq, kHSlider, {s.x + 14, 87, s.w - 28, 16}, "osc freq", kColOsc);
+        add(kSnapOsc, kDropdown, {s.x + 11, 121, 124, 20}, "snap", kColOsc, 3);
+        add(kPitchModShape, kButton, {s.x + 11, 155, 60, 22}, "decay", kColOsc, 0);
+        add(kPitchModShape, kButton, {s.x + 11, 180, 60, 22}, "sine", kColOsc, 1);
+        add(kPitchModShape, kButton, {s.x + 11, 205, 60, 22}, "random", kColOsc, 2);
+        knobAt(kPitchModAmt, s.x + 105, 164, 16, "amount", kColOsc);
+        knobAt(kPitchModRate, s.x + 105, 222, 16, "rate", kColOsc);
+        add(kSnapOscAtk, kToggle, {s.x + 146, 123, 36, 19}, "sync", kColOsc);
+        add(kSnapOscDec, kToggle, {s.x + 196, 123, 36, 19}, "sync", kColOsc);
+        add(kOscAttack, kVSlider, {s.x + 156, 151, 16, 79}, "attack", kColOsc);
+        add(kOscDecay, kVSlider, {s.x + 206, 151, 16, 79}, "decay", kColOsc);
     }
     {
         const tpl::Rect s = rect_[kColNoise];
-        knobAt(kNoiseFiltMode, s.x + 123, 42, 20, "FILTER MODE", kColNoise);
-        add(kNoiseStereo, kToggle, {s.x + 155, 37, 64, 23}, "STEREO", kColNoise);
-        add(kNoiseFiltFreq, kHSlider, {s.x + 14, 87, s.w - 28, 16}, "FILTER FREQ", kColNoise);
-        add(kSnapNoise, kDropdown, {s.x + 11, 121, 124, 20}, "SNAP", kColNoise, 4);
-        add(kNoiseEnvShape, kButton, {s.x + 75, 155, 60, 22}, "EXP", kColNoise, 0);
-        add(kNoiseEnvShape, kButton, {s.x + 75, 180, 60, 22}, "LINEAR", kColNoise, 1);
-        add(kNoiseEnvShape, kButton, {s.x + 75, 205, 60, 22}, "CLAP", kColNoise, 2);
-        knobAt(kNoiseQ, s.x + 39, 189, 18, "FILTER Q", kColNoise);
-        add(kSnapNoiseAtk, kToggle, {s.x + 146, 123, 36, 19}, "SYNC", kColNoise);
-        add(kSnapNoiseDec, kToggle, {s.x + 196, 123, 36, 19}, "SYNC", kColNoise);
-        add(kNoiseAttack, kVSlider, {s.x + 156, 151, 16, 79}, "ATTACK", kColNoise);
-        add(kNoiseDecay, kVSlider, {s.x + 206, 151, 16, 79}, "DECAY", kColNoise);
+        knobAt(kNoiseFiltMode, s.x + 123, 42, 20, "filter mode", kColNoise);
+        add(kNoiseStereo, kToggle, {s.x + 155, 37, 64, 23}, "stereo", kColNoise);
+        add(kNoiseFiltFreq, kHSlider, {s.x + 14, 87, s.w - 28, 16}, "filter freq", kColNoise);
+        add(kSnapNoise, kDropdown, {s.x + 11, 121, 124, 20}, "snap", kColNoise, 4);
+        add(kNoiseEnvShape, kButton, {s.x + 75, 155, 60, 22}, "exp", kColNoise, 0);
+        add(kNoiseEnvShape, kButton, {s.x + 75, 180, 60, 22}, "linear", kColNoise, 1);
+        add(kNoiseEnvShape, kButton, {s.x + 75, 205, 60, 22}, "clap", kColNoise, 2);
+        knobAt(kNoiseQ, s.x + 39, 189, 18, "filter q", kColNoise);
+        add(kSnapNoiseAtk, kToggle, {s.x + 146, 123, 36, 19}, "sync", kColNoise);
+        add(kSnapNoiseDec, kToggle, {s.x + 196, 123, 36, 19}, "sync", kColNoise);
+        add(kNoiseAttack, kVSlider, {s.x + 156, 151, 16, 79}, "attack", kColNoise);
+        add(kNoiseDecay, kVSlider, {s.x + 206, 151, 16, 79}, "decay", kColNoise);
     }
     {
         const tpl::Rect s = rect_[kColVel];
-        knobAt(kVelOsc, s.x + s.w / 2, 43, 22, "OSC", kColVel);
-        knobAt(kVelNoise, s.x + s.w / 2, 128, 22, "NOISE", kColVel);
-        knobAt(kVelMod, s.x + s.w / 2, 213, 22, "MOD", kColVel);
+        knobAt(kVelOsc, s.x + s.w / 2, 43, 22, "osc", kColVel);
+        knobAt(kVelNoise, s.x + s.w / 2, 128, 22, "noise", kColVel);
+        knobAt(kVelMod, s.x + s.w / 2, 213, 22, "mod", kColVel);
     }
 
     cats_[0] = {};
@@ -1380,6 +1383,7 @@ void FonicScreen::layout()
 
 void FonicScreen::open(int width, int height)
 {
+    appearance_ = appearance::current();
     width_ = width;
     height_ = height;
     layout();
@@ -1496,6 +1500,7 @@ uint32_t FonicScreen::paint(tpl::Canvas& c, bool full, sixteen_screen_rect_t* di
     if (c.width() != width_ || c.height() != height_)
         open(c.width(), c.height());
     takeHostPage();
+    c.setSkin(appearance_.skin);
     View now{};
     for (uint32_t i = 0; i < kParamCount; ++i)
         now.v[i] = m_.value(i);
@@ -1621,31 +1626,43 @@ void FonicScreen::draw(tpl::Canvas& c, int panel, const View& v)
     if (panel == kBrowse) return drawBrowse(c, v);
     if (panel == kPopup) return drawPopup(c, v);
     const auto r = rect_[panel];
+    const auto labelColor = c.classic() ? navy : ink;
+    const auto valueColor = c.classic() ? cobalt : blue;
     plate(c, r);
     tab(c, r, panel, v.page == panel);
     if (panel == kColOut)
     {
         logo(c, 6, 5);
-        char preset[16];
-        const char* name = v.preset >= 0 ? kPresets[v.preset].name : "PRESETS";
-        if (std::strlen(name) > 15)
-            std::snprintf(preset, sizeof preset, "%.10s..%s", name, name+std::strlen(name)-3);
-        else
-            std::snprintf(preset, sizeof preset, "%s", name);
-        key(c, presetBtn_, preset, false, true);
+        const char* name = v.preset >= 0 ? kPresets[v.preset].name : "Presets";
+        char preset[32];
+        // Keep the identifying suffix on long names. The browser always shows the full name.
+        if (Canvas::textWidth(name) > presetBtn_.w-10)
+        {
+            const auto length = std::strlen(name);
+            int prefix = std::min(int(length)-4, int(sizeof preset)-7);
+            do
+                std::snprintf(preset,sizeof preset,"%.*s...%s",prefix--,name,name+length-3);
+            while (prefix > 0 && Canvas::textWidth(preset) > presetBtn_.w-10);
+            name = preset;
+        }
+        key(c,presetBtn_,name,false,true);
     }
     else if (panel == kColOsc || panel == kColNoise)
     {
         const bool filter = panel == kColNoise;
         const double shape = v.v[filter ? kNoiseFiltMode : kOscWave];
-        inset(c, {r.x+8, 6, r.w-16, 72});
-        scope(c, {r.x+20, 20, 65, 32}, filter, shape, v.v[kNoiseFiltFreq], v.v[kNoiseQ]);
-        center(c,r.x+52,59,filter ? "FILTER" : "WAVEFORM",snow);
+        if (c.classic()) inset(c,{r.x+8,6,r.w-16,72});
+        scope(c, {r.x+20, 17, 65, 32}, filter, shape, v.v[kNoiseFiltFreq], v.v[kNoiseQ]);
+        center(c,r.x+52,55,filter ? "filter" : "waveform",c.classic() ? snow : ink,Font::Body);
         if (!filter)
         {
-            const char* wave = shape < 0.5 ? "SINE" : shape < 1.5 ? "TRI" : "SAW";
-            c.title(r.x+187-int(std::strlen(wave))*5,24,wave,lime);
+            const int wave = shape < 0.5 ? 0 : shape < 1.5 ? 1 : 2;
+            static constexpr const char* waves[][3] = {{"sine","tri","saw"},{"SINE","TRI","SAW"}};
+            center(c,r.x+187,21,waves[c.classic()][wave],c.classic() ? lime : ink,
+                   c.classic() ? Font::ClassicTitle : Font::Title);
         }
+        if (!c.classic())
+            inset(c,filter ? tpl::Rect{r.x+69,144,174,115} : tpl::Rect{r.x+5,144,131,115});
     }
     for (int i = 0; i < nctl_; ++i)
     {
@@ -1661,31 +1678,38 @@ void FonicScreen::draw(tpl::Canvas& c, int panel, const View& v)
         case kKnob:
             if (k.id == kOscWave || k.id == kNoiseFiltMode)
             {
-                knob(c, k.r, normOf(p,value), true);
-                center(c, r.x+187, k.id == kOscWave ? 49 : 20, val, aqua);
+                knob(c,k.r,normOf(p,value),true);
+                center(c,r.x+187,k.id == kOscWave ? 45 : 15,val,c.classic() ? aqua : blue,Font::Body);
             }
             else
             {
-                knob(c, k.r, normOf(p,value));
-                const int cy = k.r.y+k.r.h/2;
-                const int labelY = cy + (k.r.w <= 32 ? 18 : k.r.w <= 36 ? 21 : 25);
-                center(c,cx,labelY,k.label,ink);
-                center(c,cx,labelY+10,val,blue);
+                // Separate stacked readouts from the next scale mark without moving the touch targets.
+                auto dial = k.r;
+                if (k.id == kDistort || k.id == kEqGain) dial.y -= 3;
+                if (k.id == kPitchModRate) --dial.y;
+                knob(c,dial,normOf(p,value));
+                const int cy = dial.y+dial.h/2;
+                const int labelY = cy + (k.r.w <= 32 ? 16 : k.r.w <= 36 ? 20 : 23);
+                center(c,cx,labelY,k.label,labelColor);
+                center(c,cx,labelY+(k.r.w <= 32 ? 11 : 12),val,valueColor);
             }
             break;
         case kHSlider:
         {
             fader(c,k.r,normOf(p,value),false);
-            const int y = panel == kColOut ? k.r.y-9 : k.r.y+k.r.h+3;
-            c.text(k.r.x,y,k.label,1,ink);
-            c.text(k.r.x+k.r.w-width(val),y,val,1,blue);
+            const int y = panel == kColOut ? k.r.y-12 : k.r.y+k.r.h+3;
+            c.text(k.r.x,y,k.label,labelColor);
+            c.text(k.r.x+k.r.w-Canvas::textWidth(val),y,val,valueColor);
             break;
         }
         case kVSlider:
+        {
             fader(c,k.r,normOf(p,value),true);
-            center(c,cx,236,k.label,ink);
-            center(c,cx,247,val,blue);
+            center(c,cx,233,k.label,labelColor);
+            const int offset = k.id == kOscAttack || k.id == kNoiseAttack ? -2 : 2;
+            center(c,cx+offset,247,val,valueColor);
             break;
+        }
         case kButton:
             key(c,k.r,k.label,std::lround(value)==k.step);
             break;
@@ -1697,21 +1721,18 @@ void FonicScreen::draw(tpl::Canvas& c, int panel, const View& v)
             {
                 const auto mask = k.step == 3 ? kSnapOscDeg : kSnapNoiseDeg;
                 m_.valueText(mask, v.v[mask], val, sizeof val);
-                field(c,k.r,k.label,value < 0.5 ? "OFF" : val,value >= 0.5);
+                field(c,k.r,k.label,value < 0.5 ? "Off" : val,value >= 0.5);
             }
             else field(c,k.r,k.label,val);
             break;
         case kToggle:
-            key(c,k.r,k.label,value >= 0.5,k.id == kNoiseStereo);
+            key(c,k.r,k.label,value >= 0.5,c.classic() && k.id == kNoiseStereo);
             break;
         }
     }
-    if (panel == kColOsc) center(c,r.x+42,236,"PITCH MOD",dim);
-    if (panel == kColNoise)
-    {
-        center(c,r.x+105,236,"ENVELOPE",dim);
-        signature(c,r.x+38,241);
-    }
+    if (panel == kColNoise && c.classic()) signature(c,r.x+38,242);
+    if (panel == kColOsc) center(c,r.x+42,233,"pitch mod",labelColor);
+    if (panel == kColNoise) center(c,r.x+105,233,"envelope",labelColor);
 }
 
 bool FonicScreen::push()
@@ -1755,8 +1776,10 @@ void FonicScreen::drawAdvanced(tpl::Canvas& c,const View& view)
 {
     using namespace fonic::panel;
     plate(c,{0,0,780,285});
+    const auto labelColor = c.classic() ? navy : ink;
+    const auto valueColor = c.classic() ? cobalt : blue;
     for (int i = 0; i < (int)std::size(kPages); ++i)
-        key(c,pageKey(i),kPages[i].name,(int)page_ == i,true);
+        key(c,pageKey(i),kPages[i].name,(int)page_ == i,c.classic());
     const auto& x = m_.pair();
     const auto& page = kPages[page_];
     bool locked = true;
@@ -1767,13 +1790,13 @@ void FonicScreen::drawAdvanced(tpl::Canvas& c,const View& view)
         const auto id = page.params[i];
         if (id == kNone) continue;
         const int cx = 66+129*i;
-        center(c,cx,69,id < VelBody ? labels[id] : advanced[id-VelBody].label,ink);
+        center(c,cx,69,id < VelBody ? labels[id] : advanced[id-VelBody].label,labelColor,Font::Body);
         const double v = view.v[id];
         const bool route = id >= VelBody && id <= VelCut;
         knob(c,{cx-31,route ? 80 : 85,62,62},normOf(kParams[id],v));
         char text[64];
         displayText(m_,text,sizeof text,id,v,view.bpm);
-        center(c,cx,route ? 143 : 159,text,blue);
+        center(c,cx,route ? 142 : 155,text,valueColor,Font::Body);
         if (route)
         {
             const float last = view.hit[id - VelBody];
@@ -1784,25 +1807,26 @@ void FonicScreen::drawAdvanced(tpl::Canvas& c,const View& view)
                 else showMs(last,text,sizeof text);
                 std::snprintf(actual,sizeof actual,"HIT  %.20s",text);
             }
-            center(c,cx,162,actual,ink);
+            center(c,cx,162,actual,labelColor);
         }
-        key(c,dialLock(i),x.locks[id] ? "LOCKED" : "LOCK",x.locks[id]);
+        key(c,dialLock(i),x.locks[id] ? "Locked" : "Lock",x.locks[id]);
     }
     if (page_ == 8)
     {
         inset(c,{400,69,368,143});
-        center(c,584,88,x.hasB ? "EDITING A    /    B STORED" : "EDITING A    /    B EMPTY",snow);
-        center(c,584,119,x.audition == 1 ? "LISTENING TO A" : x.audition == 2 ? "LISTENING TO B" :
-               x.hasB ? "MORPH ACTIVE" : "COPY A OR LOAD A PRESET INTO B",lime);
-        center(c,584,150,"SWAP TO EDIT THE OTHER SOUND",aqua);
-        center(c,584,181,"PUSH SELECTOR TO RETURN",snow);
+        const auto caption = c.classic() ? snow : ink;
+        center(c,584,86,x.hasB ? "Editing A    /    B stored" : "Editing A    /    B empty",caption,Font::Title);
+        center(c,584,118,x.audition == 1 ? "Listening to A" : x.audition == 2 ? "Listening to B" :
+               x.hasB ? "Morph active" : "Copy A or load a preset into B",c.classic() ? lime : blue,Font::Body);
+        center(c,584,149,"Swap to edit the other sound",c.classic() ? aqua : ink,Font::Body);
+        center(c,584,180,"Push selector to return",caption,Font::Body);
     }
     char pct[16];
     std::snprintf(pct,sizeof pct,"%d%%",amount_);
-    const char* tools[] = {"COPY A>B","LOAD B","SWAP","HEAR A","HEAR B","CLEAR B","REVERT","BACK",
-        locked ? "FREE PAGE" : "LOCK PAGE",page.params[6] == kNone ? "PRESETS" :
-        x.locks[page.params[6]] ? "SHIFT LOCK" : "LOCK SHIFT",
-        cats_[bcat_].name,"RANDOM","LESS",pct,"MORE","MUTATE"};
+    const char* tools[] = {"Copy A>B","Load B","Swap","Hear A","Hear B","Clear B","Revert","Back",
+        locked ? "Free Page" : "Lock Page",page.params[6] == kNone ? "Presets" :
+        x.locks[page.params[6]] ? "Shift Lock" : "Lock Shift",
+        cats_[bcat_].name,"Random","Less",pct,"More","Mutate"};
     for (int i=0; i<16; ++i)
         key(c,toolKey(i),tools[i],(i==0 && x.hasB) || (i==3 && x.audition==1) ||
             (i==4 && x.audition==2) || (i==6 && m_.canUndo()) || (i==8 && locked) ||
@@ -1886,17 +1910,21 @@ void FonicScreen::drawBrowse(tpl::Canvas& c, const View& v)
     using namespace fonic::panel;
     plate(c,rect_[kBrowse]);
     logo(c,10,8);
-    c.title(105,14,choosingB_ ? "LOAD B" : "PRESETS",blue);
-    if (!choosingB_) key(c,{532,6,128,26},"ADVANCED",true);
-    key(c,closeRect(),"CLOSE",false,true);
+    c.text(105,12,choosingB_ ? "Load B" : "Presets",c.classic() ? cobalt : ink,
+           c.classic() ? Font::ClassicTitle : Font::Title);
+    c.text(312,13,"Skin",c.classic() ? navy : ink,Font::Body);
+    key(c,classicKey,"Classic",c.classic());
+    key(c,desktopKey,"Desktop",!c.classic());
+    if (!choosingB_) key(c,advancedKey,"Advanced",false);
+    key(c,closeRect(),"Close",false,true);
     for (int i=0; i<ncat_; ++i)
-        key(c,catRect(i,ncat_),cats_[i].name,i==v.cat,true);
+        key(c,catRect(i,ncat_),cats_[i].name,i==v.cat,c.classic());
 
     const Cat& cat = cats_[v.cat];
     char info[48];
-    std::snprintf(info,sizeof info,"%s    %d - %d / %d",cat.name,v.top+1,
+    std::snprintf(info,sizeof info,"%d - %d / %d",v.top+1,
                   std::min(cat.count,v.top+kBrowseRows),cat.count);
-    c.text(207,15,info,1,ink);
+    c.text(184,13,appearance_.unsaved ? "Skin not saved" : info,c.classic() ? cobalt : blue,Font::Body);
     for (int k=0; k<kBrowseRows && v.top+k<cat.count; ++k)
     {
         const int idx=cat.start+v.top+k;
@@ -1905,7 +1933,7 @@ void FonicScreen::drawBrowse(tpl::Canvas& c, const View& v)
     for (auto r : {upRect(),downRect()})
     {
         inset(c,r);
-        arrow(c,r.x+r.w/2,r.y+r.h/2,r.y==upRect().y,lime);
+        arrow(c,r.x+r.w/2,r.y+r.h/2,r.y==upRect().y,c.classic() ? lime : ink);
     }
 }
 
@@ -1930,7 +1958,7 @@ void FonicScreen::drawPopup(tpl::Canvas& c, const View& v)
     const int rows = popupRows(popup_), rowH = popupRowH(popup_);
     const tpl::Rect menu = popupRect(rows, rowH);
     panel::plate(c, menu);
-    c.outline(menu, panel::night, 2);
+    c.outline(menu, c.classic() ? panel::night : panel::shade, 2);
     char label[24];
     for (int i = 0; i < rows; ++i)
     {
@@ -1952,22 +1980,22 @@ void FonicScreen::drawPopup(tpl::Canvas& c, const View& v)
             const int m = (int) std::lround(v.v[mask]);
             if (i == 0)
             {
-                std::snprintf(label, sizeof label, "OFF");
+                std::snprintf(label, sizeof label, "Off");
                 on = v.v[ena] < 0.5;
             }
             else if (i == 1)
             {
-                std::snprintf(label, sizeof label, "ALL DEGREES");
+                std::snprintf(label, sizeof label, "All degrees");
                 on = v.v[ena] >= 0.5 && m == 127;
             }
             else if (i == rows - 1)
             {
-                std::snprintf(label, sizeof label, "DONE");
+                std::snprintf(label, sizeof label, "Done");
                 on = false;
             }
             else
             {
-                std::snprintf(label, sizeof label, "DEGREE %d", i - 1);
+                std::snprintf(label, sizeof label, "Degree %d", i - 1);
                 on = (m & (1 << (i - 2))) != 0;
             }
         }
@@ -2038,7 +2066,19 @@ bool FonicScreen::touchBrowse(int32_t phase, int32_t x, int32_t y)
     if (phase != SIXTEEN_TOUCH_DOWN)
         return true; // the browser works on taps; the rest of the gesture is ours too
     const Cat& cat = cats_[bcat_];
-    if (!choosingB_ && tpl::Rect{532,6,128,26}.contains(x,y)) return push();
+    if (classicKey.contains(x,y) || desktopKey.contains(x,y))
+    {
+        const auto next = classicKey.contains(x,y) ? tpl::Skin::Classic : tpl::Skin::Desktop;
+        const auto choice = appearance::choose(next);
+        if (choice.skin != appearance_.skin || choice.unsaved != appearance_.unsaved)
+        {
+            appearance_ = choice;
+            invalidate();
+            m_.screenChanged();
+        }
+        return true;
+    }
+    if (!choosingB_ && advancedKey.contains(x,y)) return push();
     if (closeRect().contains((int) x, (int) y))
     {
         browse_ = choosingB_ = false;
@@ -2099,15 +2139,17 @@ bool FonicScreen::touch(int32_t phase, int32_t x, int32_t y)
                 section = s;
         if (section < 0)
             return false;
-        selectPage((uint32_t) section);
-        m_.screenChanged();
+        // Opening the menu to change skin should keep the current encoder page.
         if (section == kColOut && presetBtn_.contains((int) x, (int) y) && kPresetCount > 0)
         {
             browse_ = true;
             if (m_.currentPreset() >= 0)
                 showPreset(m_.currentPreset());
+            m_.screenChanged();
             return true;
         }
+        selectPage((uint32_t) section);
+        m_.screenChanged();
         for (int i = 0; i < nctl_; ++i)
         {
             const Ctl& k = ctl_[i];

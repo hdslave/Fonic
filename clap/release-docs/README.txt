@@ -7,6 +7,16 @@ note retriggers it; key 60 (middle C) plays the pitch set on OSC Freq.
 
 Fonic was called Minitonic before.
 
+Fonic starts in Classic on a new stick. Tap Presets or the preset
+name, choose Classic or Desktop under Skin, then tap Close. Fonic
+remembers the choice on the stick across tracks, projects and restarts.
+If "Skin not saved" appears, check that the stick is writable and tap
+the skin again to retry.
+
+The active tab is lime in Classic and blue in Desktop. Tap a section
+to put it on the encoders. Drag a dial vertically or move a slider
+along its track. The browser shows each preset's full name.
+
 Flux factory bank
 -----------------
 
@@ -159,7 +169,7 @@ pitch, attack and decay. The panel and browser keep the Fonic logo.
 
 Fonic screen in 0.1.13
 ----------------------
-Tap a section to move the encoders to its lime tab. Drag dials vertically.
+Tap a section to assign its controls to the encoders. Drag dials vertically.
 The displays illustrate the waveform blend and filter shape. Tap the
 preset name to browse, choose a category and turn the selector to step
 through sounds. Saved settings stay compatible.
@@ -246,6 +256,8 @@ folder. Projects and presets are not affected. Older releases kept this file in 
 of PluginDocs on the stick, which can go too.
 
 To remove the plug-in, delete Fonic.clap and the Fonic folder.
+The hidden file Plugins/.fonic-skin keeps your choice through updates.
+You can also remove that file to forget the choice.
 
 Then, in the host app, put the instrument on a track, as the host's own documentation says.
 

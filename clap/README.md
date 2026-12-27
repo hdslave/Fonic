@@ -11,6 +11,30 @@ CLAP 1.2 instrument following the [sp16plugins](https://github.com/hdslave/sp16p
   retriggers; key 60 = pitch 0.
 - Screen page (org.sixteen.screen v1+v2) and 462 factory presets are built in.
 
+## SP-16 screen
+
+![Fonic SP-16 in Classic](screen.png)
+
+Fonic starts in **Classic** on a new stick. Tap **Presets** or the current preset name, choose **Classic**
+or [**Desktop**](desktop.png) under **Skin**, then tap **Close**. The change takes effect immediately.
+
+Fonic remembers the choice in `Plugins/.fonic-skin` on the stick. All tracks use that skin the next time
+you open Fonic, even after restarting or updating the plug-in. Presets and projects keep their sound data
+unchanged. If **Skin not saved** appears, check that the stick is writable and tap the skin again to retry.
+
+Tap a section to put its parameters on the encoders. The active tab is lime in Classic and blue in Desktop.
+Drag a dial vertically or move a slider along its track. The curves show the waveform blend and filter shape.
+
+Tap the preset name to browse the bank. Select a category, then tap a row or turn the selector.
+Long names are shortened on the main screen and shown in full in the browser. Tap **Close** to return.
+
+[Key](popup.png) and scale apply to both pitch menus. Tap **snap** to choose degrees.
+Each **sync** switch follows the host tempo for the next hit.
+
+Both skins use [Barlow SemiBold](release-docs/OFL-barlow.txt). Classic also uses Barlow Condensed Bold Italic
+for headings and lists. The plug-in includes the antialiased glyphs. To regenerate them, see
+[gen_panel_font.py](../tools/gen_panel_font.py).
+
 ## Encoders
 
 The first four pages follow their section on the screen from top to bottom. Output goes along each row from left to
@@ -147,22 +171,8 @@ pitch, attack and decay. The panel and browser keep the Fonic logo.
 
 ## Fonic screen in 0.1.13
 
-![Fonic panel on the SP-16](screen.png)
-
 The SP-16 screen uses the Fonic name. The CLAP ID, saved parameters
 and 430 factory presets are those of the first release.
-
-Tap a section to put its parameters on the encoders. The lime tab
-shows which section has focus. Drag a blue dial vertically or move a
-slider along its rail. The two displays illustrate the oscillator blend
-and filter shape. They show the control settings.
-
-Tap the preset name to browse the bank. Select a category, then tap
-a row or turn the selector. Long names are shortened on the main
-screen and shown in full in the browser. Tap CLOSE to return.
-
-KEY and SCALE set the scale for both pitch menus. Tap SNAP to choose
-degrees. Each SYNC switch follows the host tempo for the next hit.
 
 ## Audio changes in 0.1.12
 

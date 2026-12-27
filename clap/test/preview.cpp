@@ -26,9 +26,17 @@ int main(int argc, char** argv)
         return 1;
     }
     scr->on_open(p, 780, 285);
-    // simulate touching the filter freq row, then lift: focus lands there
-    scr->touch(p, 0, 480, 70);
-    scr->touch(p, 2, 480, 70);
+    auto tap = [&](int x, int y) {
+        scr->touch(p, SIXTEEN_TOUCH_DOWN, x, y);
+        scr->touch(p, SIXTEEN_TOUCH_UP, x, y);
+    };
+    if (argc > 2 && std::strcmp(argv[2], "--desktop") == 0)
+    {
+        tap(120, 16);
+        tap(470, 18);
+        tap(700, 15);
+    }
+    tap(480, 70); // Focus the filter frequency row.
     std::vector<uint32_t> px(780 * 285, 0);
     sixteen_screen_surface_t surf{};
     surf.struct_size = sizeof surf;
@@ -41,17 +49,12 @@ int main(int argc, char** argv)
     scr->render(p, &surf, true, dirty, 16);
 
     // tap the KEY drop-down and render the open menu too
-    scr->touch(p, 0, 20, 40);
-    scr->touch(p, 2, 20, 40);
+    tap(20, 40);
     std::vector<uint32_t> px2(780 * 285, 0);
     surf.pixels = px2.data();
     scr->render(p, &surf, true, dirty, 16);
 
     // Tap outside to dismiss the key menu, then open the bank and select a hit.
-    auto tap = [&](int x, int y) {
-        scr->touch(p, SIXTEEN_TOUCH_DOWN, x, y);
-        scr->touch(p, SIXTEEN_TOUCH_UP, x, y);
-    };
     tap(30, 200);
     tap(120, 16);
     tap(300, 100);
@@ -90,7 +93,19 @@ int main(int argc, char** argv)
     std::vector<uint32_t> advanced(px.size());
     surf.pixels = advanced.data();
     scr->render(p, &surf, true, dirty, 16);
-    const bool ok = write("advanced.bmp", advanced) && write(out, px) && write("popup.bmp", px2) && write("browser.bmp", browser)
+    // A wide factory name, a sharp key and the longest scale share the output strip.
+    scr->selector_push(p);
+    const auto* presets = static_cast<const clap_plugin_preset_load_t*>(p->get_extension(p,CLAP_EXT_PRESET_LOAD));
+    const bool loaded = presets && presets->from_location(p,CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN,nullptr,
+                                                         "effect/jn-basswithrattlebeads");
+    tap(20,40);
+    tap(340,51);
+    tap(120,40);
+    tap(340,163);
+    std::vector<uint32_t> wide(px.size());
+    surf.pixels = wide.data();
+    scr->render(p, &surf, true, dirty, 16);
+    const bool ok = loaded && write("wide.bmp",wide) && write("advanced.bmp", advanced) && write(out, px) && write("popup.bmp", px2) && write("browser.bmp", browser)
                     && write("hit.bmp", hit) && write("degrees.bmp", degrees);
     scr->on_close(p);
     p->deactivate(p); p->destroy(p);
