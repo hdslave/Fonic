@@ -21,7 +21,7 @@ static_assert(kPresetCount == kOriginalPresets + 32);
 
 namespace
 {
-const clap_preset_discovery_provider_descriptor_t kProvider = {CLAP_VERSION_INIT, "io.github.minitonic.minitonic.presets",
+const clap_preset_discovery_provider_descriptor_t kProvider = {CLAP_VERSION_INIT, "com.hdslave.fonic.presets",
                                                                "Fonic presets", "hdslave x nicokaniak"};
 
 struct Provider

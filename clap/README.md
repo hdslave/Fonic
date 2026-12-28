@@ -4,7 +4,7 @@ CLAP 1.2 instrument following the [sp16plugins](https://github.com/hdslave/sp16p
 `../Source/DrumVoice.h`, shared unchanged with the JUCE plug-in; `src/plugin_base.*`, `cmake/`, `external/` and
 `package.sh` come from the sp16plugins template (MIT, see `LICENSE-sp16plugins`).
 
-- Plug-in id `io.github.minitonic.minitonic` (never change once released). The file is `Fonic.clap`. Up to 0.1.15 it was
+- Plug-in id `com.hdslave.fonic`. Use DriftOS with project ID migration to open older projects. The file is `Fonic.clap`. Up to 0.1.15 it was
   `minitonic.clap`.
 - 66 parameters, 12 [encoder pages](#encoders), `clap.state`, note port
   (CLAP dialect), NOTE_END, choke (64-frame fade), `CLAP_PROCESS_SLEEP` when silent. One monophonic voice, last note
@@ -131,9 +131,7 @@ The parameters, saved projects, automation and presets are the same. The encoder
 time the screen opens and each time a section is tapped, when the host's page had moved in between.
 
 The plug-in file is now `Fonic.clap`, its documentation folder `Fonic-docs` and the name it gives the host Fonic.
-**It replaces `Plugins/minitonic.clap`.** Delete that file if it is still there. Projects and presets are not affected,
-because hosts find the plug-in by its id. The sound is that of 0.1.15. The file is smaller because it no longer carries
-its full symbol table.
+**It replaces `Plugins/minitonic.clap`.** Delete that file if it is still there. Back up standalone user presets before upgrading.
 
 ## Distortion and pan in 0.1.15
 

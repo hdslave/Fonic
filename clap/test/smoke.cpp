@@ -197,7 +197,7 @@ int main()
     {   // The public name moved to Fonic in 0.1.16; the id stays, because projects find the plug-in by it.
         const auto* f = static_cast<const clap_plugin_factory_t*>(clap_entry.get_factory(CLAP_PLUGIN_FACTORY_ID));
         const auto* d = f->get_plugin_descriptor(f, 0);
-        CHECK(! std::strcmp(d->id, "io.github.minitonic.minitonic"), "plug-in id kept (%s)", d->id);
+        CHECK(! std::strcmp(d->id, "com.hdslave.fonic"), "plug-in id matches Fonic (%s)", d->id);
         CHECK(! std::strcmp(d->name, "Fonic"), "plug-in name (%s)", d->name);
         CHECK(! std::strcmp(d->version, FONIC_VERSION), "descriptor %s, project %s", d->version, FONIC_VERSION);
     }
@@ -498,7 +498,7 @@ int main()
         indexer.declare_soundpack = [](const clap_preset_discovery_indexer_t*, const clap_preset_discovery_soundpack_t*) { return true; };
         indexer.get_extension = [](const clap_preset_discovery_indexer_t*, const char*) -> const void* { return nullptr; };
         const auto* pd = pf->get_descriptor(pf, 0);
-        CHECK(! std::strcmp(pd->id, "io.github.minitonic.minitonic.presets"), "provider id kept (%s)", pd->id);
+        CHECK(! std::strcmp(pd->id, "com.hdslave.fonic.presets"), "provider id matches Fonic (%s)", pd->id);
         CHECK(! std::strcmp(pd->name, "Fonic presets"), "provider name (%s)", pd->name);
         prov = pf->create(pf, &indexer, pd->id);
         CHECK(prov && prov->init(prov), "preset provider init");

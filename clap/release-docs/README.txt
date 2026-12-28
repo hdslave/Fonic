@@ -252,8 +252,8 @@ If the computer asks, replace the older copies of these two. Eject the stick bef
 pull it out.
 
 Fonic.clap replaces minitonic.clap. Delete that file if it is still in the Plugins
-folder. Projects and presets are not affected. Older releases kept this file in a folder
-of PluginDocs on the stick, which can go too.
+folder. This build uses com.hdslave.fonic. Use DriftOS with project ID migration
+to open older projects. Back up standalone user presets before upgrading.
 
 To remove the plug-in, delete Fonic.clap and the Fonic folder.
 The hidden file Plugins/.fonic-skin keeps your choice through updates.
