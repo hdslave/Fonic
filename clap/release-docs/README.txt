@@ -1,4 +1,4 @@
-Fonic 0.2.1 for the SP-16
+Fonic 0.2.2 for the SP-16
 =========================
 
 A CLAP drum instrument for the SP-16: a Microtonic-style drum voice with a sine/triangle/saw oscillator, pitched
@@ -252,8 +252,9 @@ If the computer asks, replace the older copies of these two. Eject the stick bef
 pull it out.
 
 Fonic.clap replaces minitonic.clap. Delete that file if it is still in the Plugins
-folder. This build uses com.hdslave.fonic. Use DriftOS with project ID migration
-to open older projects. Back up standalone user presets before upgrading.
+folder. This build uses com.hdslave.fonic. Back up your projects and
+presets. Use DriftOS with project and preset migration. Open a project
+copy first. Saving changes to an older preset keeps the original.
 
 To remove the plug-in, delete Fonic.clap and the Fonic folder.
 The hidden file Plugins/.fonic-skin keeps your choice through updates.

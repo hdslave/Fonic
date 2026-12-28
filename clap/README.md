@@ -11,6 +11,8 @@ CLAP 1.2 instrument following the [sp16plugins](https://github.com/hdslave/sp16p
   retriggers; key 60 = pitch 0.
 - Screen page (org.sixteen.screen v1+v2) and 462 factory presets are built in.
 
+**SP-16 0.2.2** uses `com.hdslave.fonic`. Back up projects and presets before upgrading. Open a copy in [DriftOS with project and preset migration](https://github.com/hdslave/DriftOS/commit/551c9fffe91e823f1a82366228bdad1638352390) or a later build. Your earlier user presets remain available. Saving an edit creates a copy under the new ID.
+
 ## SP-16 screen
 
 Version 0.2.1 adds antialiased lettering and two skins. The controls, saved sounds and 462 factory presets are unchanged from 0.2.0.
