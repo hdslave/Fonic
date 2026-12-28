@@ -9,6 +9,8 @@ Both are independent implementations and are not affiliated with Sonic Charge.
 
 Push the selector on the SP-16 or choose **Presets → Advanced** for the [extra controls](clap/README.md#advanced-controls). On desktop, click **Advanced**. Both editions share velocity and filter envelopes, gated playback, expression, morphing, attack shaping, a second oscillator and FM. Save a copy before using advanced settings in projects that also need to open in older versions.
 
+[**Download Fonic 0.2.2 for SP-16**](https://github.com/hdslave/Fonic/releases/download/v0.2.2/Fonic-0.2.2-SP-16.zip)
+
 **SP-16 0.2.2** uses `com.hdslave.fonic`. Back up projects and presets before upgrading. Open a copy in [DriftOS with project and preset migration](https://github.com/hdslave/DriftOS/commit/551c9fffe91e823f1a82366228bdad1638352390) or a later build. Your earlier user presets remain available. Saving an edit creates a copy under the new ID.
 
 **Fonic 0.2.1 for SP-16** adds smoother lettering and a [choice of panel skins](clap/README.md#sp-16-screen). Tap **Presets** or the preset name, then choose **Classic** or **Desktop**. Fonic remembers the choice on the stick across tracks, projects and restarts.
