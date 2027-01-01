@@ -1,6 +1,6 @@
 # Fonic CLAP (SP-16)
 
-CLAP 1.2 instrument following the [sp16plugins](https://github.com/hdslave/sp16plugins) standard. The sound is
+CLAP 1.2 instrument following the [sp16plugins](https://github.com/PimpMySP16/sp16plugins) standard. The sound is
 `../Source/DrumVoice.h`, shared unchanged with the JUCE plug-in; `src/plugin_base.*`, `cmake/`, `external/` and
 `package.sh` come from the sp16plugins template (MIT, see `LICENSE-sp16plugins`).
 
